@@ -1,5 +1,5 @@
 ; Engine configuration file.
-; Shootout — arcade hockey shootout. Godot 4.5, Compatibility renderer (web friendly).
+; Tin Table Hockey. Forward+ on desktop, Compatibility on the web.
 
 config_version=5
 
@@ -8,7 +8,8 @@ config_version=5
 config/name="Tin Table Hockey"
 config/description="Classic tin rod hockey."
 run/main_scene="res://main.tscn"
-config/features=PackedStringArray("4.5", "GL Compatibility")
+config/features=PackedStringArray("4.5", "Forward Plus")
+config/icon="res://icon.png"
 
 [display]
 
@@ -16,6 +17,7 @@ window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+window/size/mode=3
 
 [input_devices]
 
@@ -28,7 +30,8 @@ common/max_physics_steps_per_frame=12
 
 [rendering]
 
-renderer/rendering_method="gl_compatibility"
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.web="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=2

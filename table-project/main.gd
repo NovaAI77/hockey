@@ -144,6 +144,29 @@ func _build_world() -> void:
 	env.sky = sky
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	if not OS.has_feature("web"):
+		# Desktop (Forward+): reflections on the ice and tin, contact shadows, glow.
+		env.ssr_enabled = true
+		env.ssr_max_steps = 64
+		env.ssr_fade_in = 0.15
+		env.ssr_fade_out = 2.0
+		env.ssr_depth_tolerance = 0.05
+		env.ssao_enabled = true
+		env.ssao_radius = 0.12
+		env.ssao_intensity = 1.6
+		env.ssao_power = 1.4
+		env.ssil_enabled = true
+		env.ssil_radius = 0.25
+		env.glow_enabled = true
+		env.glow_intensity = 0.35
+		env.glow_bloom = 0.04
+		env.glow_hdr_threshold = 1.1
+		env.tonemap_mode = Environment.TONE_MAPPER_AGX
+		env.tonemap_exposure = 0.95
+		get_viewport().msaa_3d = Viewport.MSAA_4X
+		get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
+		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
+		RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -160,6 +183,11 @@ func _build_world() -> void:
 	lamp.spot_range = 4
 	lamp.light_energy = 0.6
 	lamp.light_color = Color("fff1d6")
+	if not OS.has_feature("web"):
+		lamp.shadow_enabled = true
+		lamp.light_size = 0.3
+		key.light_angular_distance = 1.5
+		key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	add_child(lamp)
 	lamp_goal = OmniLight3D.new()
 	lamp_goal.light_color = Color("ff3030")
@@ -645,6 +673,10 @@ func _build_ui() -> void:
 	var play_b := _btn("PLAY", mv, Color("c8202f"), 34)
 	play_b.custom_minimum_size = Vector2(520, 58)
 	play_b.pressed.connect(_start_game)
+	if not OS.has_feature("web"):
+		var quit_b := _btn("QUIT", mv, Color("3a3f4a"), 22)
+		quit_b.custom_minimum_size = Vector2(520, 40)
+		quit_b.pressed.connect(func() -> void: get_tree().quit())
 
 	_set_difficulty(difficulty)
 	_set_mode(mode)
@@ -710,6 +742,8 @@ func _set_mode(i: int) -> void:
 	if l_hint:
 		l_hint.text = ("Move to slide  •  hold & release to spin  •  wheel / pinch to zoom" if i == M.RETRO
 			else "W/S or Up/Down to move  •  Z / J pass  •  X / K shoot  •  wheel / pinch to zoom")
+		if not OS.has_feature("web"):
+			l_hint.text = l_hint.text.replace("wheel / pinch to zoom", "wheel to zoom") + "  •  Esc menu  •  F11 fullscreen"
 	_save_settings()
 
 
@@ -834,6 +868,27 @@ func _unhandled_input(event: InputEvent) -> void:
 				_human_pass()
 			KEY_X, KEY_K:
 				_human_shoot()
+			KEY_F11:
+				_toggle_fullscreen()
+			KEY_ENTER:
+				if k.alt_pressed:
+					_toggle_fullscreen()
+			KEY_ESCAPE:
+				if OS.has_feature("web"):
+					pass
+				elif state == S.MENU:
+					get_tree().quit()
+				else:
+					_to_menu()
+
+
+func _toggle_fullscreen() -> void:
+	if OS.has_feature("web"):
+		return
+	if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_WINDOWED:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 
 
 func _mouse_on_table() -> Vector2:
@@ -1500,7 +1555,7 @@ func _process(delta: float) -> void:
 		lamp_goal.light_energy = 0.0
 	l_score.text = "%s  %d  –  %d  %s" % [_team_name(1), score[0], score[1], _team_name(-1)] if state != S.MENU else ""
 	l_hint.visible = state == S.PLAY or state == S.FACEOFF
-	pass_btn.visible = mode == M.SUPER and (state == S.PLAY or state == S.FACEOFF)
+	pass_btn.visible = mode == M.SUPER and (state == S.PLAY or state == S.FACEOFF) and (OS.has_feature("web") or DisplayServer.is_touchscreen_available())
 	shoot_btn.visible = pass_btn.visible
 	if demo and OS.has_feature("web"):
 		var inside := absf(puck_p.x) < Table.W / 2 + 0.01 and absf(puck_p.y) < Table.L / 2 + 0.01

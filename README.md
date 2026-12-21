@@ -1,6 +1,15 @@
 # Table Hockey
 
-Play: https://novaai77.github.io/hockey/
+Play in the browser: https://novaai77.github.io/hockey/
+
+**Desktop version** (better graphics: ice and tin reflections, soft shadows, glow): download from
+https://github.com/NovaAI77/hockey/releases/latest
+
+- **Windows**: unzip `TinTableHockey-Windows.zip` and run `TinTableHockey.exe`. The first time, Windows may say
+  "Windows protected your PC" because the game isn't signed: click **More info → Run anyway**.
+- **Linux**: `tar xzf TinTableHockey-Linux.tar.gz && ./TinTableHockey.x86_64`
+
+Desktop extras: F11 or Alt+Enter toggles fullscreen, Esc goes back to the menu (Esc on the menu quits).
 
 Classic rod hockey on a 3D table. You're red, defending the net nearest the camera. First to 5 wins.
 
