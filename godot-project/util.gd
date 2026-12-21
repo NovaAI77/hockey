@@ -150,3 +150,57 @@ static func tone(freqs: Array, dur: float, kind: String = "sine", vol: float = 0
 	w.mix_rate = rate
 	w.data = data
 	return w
+
+
+## Extrude a 2D outline (XY plane) along Z, centred on z = 0. Smooth-ish normals on
+## the sides so the cartoon outline pass stays closed.
+static func extrude(pts: PackedVector2Array, depth: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hz := depth * 0.5
+	var tris := Geometry2D.triangulate_polygon(pts)
+	var cw := Geometry2D.is_polygon_clockwise(pts)
+	# caps
+	for i in range(0, tris.size(), 3):
+		var a := pts[tris[i]]
+		var b := pts[tris[i + 1]]
+		var c := pts[tris[i + 2]]
+		var front := [a, c, b] if not cw else [a, b, c]
+		st.set_normal(Vector3(0, 0, 1))
+		for p in front:
+			st.add_vertex(Vector3(p.x, p.y, hz))
+		st.set_normal(Vector3(0, 0, -1))
+		for p in [front[0], front[2], front[1]]:
+			st.add_vertex(Vector3(p.x, p.y, -hz))
+	# sides
+	var n := pts.size()
+	for i in n:
+		var p0 := pts[i]
+		var p1 := pts[(i + 1) % n]
+		var pm := pts[(i - 1 + n) % n]
+		var p2 := pts[(i + 2) % n]
+		var n0 := _edge_n(pm, p0, cw) + _edge_n(p0, p1, cw)
+		var n1 := _edge_n(p0, p1, cw) + _edge_n(p1, p2, cw)
+		var v0 := Vector3(n0.x, n0.y, 0).normalized()
+		var v1 := Vector3(n1.x, n1.y, 0).normalized()
+		var q := [[Vector3(p0.x, p0.y, hz), v0], [Vector3(p1.x, p1.y, hz), v1], [Vector3(p1.x, p1.y, -hz), v1], [Vector3(p0.x, p0.y, -hz), v0]]
+		for k in [0, 1, 2, 0, 2, 3] if not cw else [0, 2, 1, 0, 3, 2]:
+			st.set_normal(q[k][1])
+			st.add_vertex(q[k][0])
+	return st.commit()
+
+
+static func _edge_n(a: Vector2, b: Vector2, cw: bool) -> Vector2:
+	var d := (b - a).normalized()
+	return Vector2(d.y, -d.x) if not cw else Vector2(-d.y, d.x)
+
+
+## Rounded rectangle outline.
+static func rrect(w: float, h: float, r: float, segs: int = 5) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var cs := [Vector2(w / 2 - r, h / 2 - r), Vector2(-w / 2 + r, h / 2 - r), Vector2(-w / 2 + r, -h / 2 + r), Vector2(w / 2 - r, -h / 2 + r)]
+	for ci in 4:
+		for k in segs + 1:
+			var a := (ci * 0.5 + float(k) / segs * 0.5) * PI
+			pts.append(cs[ci] + Vector2(cos(a), sin(a)) * r)
+	return pts

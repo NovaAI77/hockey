@@ -5,6 +5,7 @@ extends Node3D
 const U = preload("res://util.gd")
 const GoalieScript = preload("res://goalie.gd")
 const RigScript = preload("res://rig.gd")
+const Gear = preload("res://equipment.gd")
 
 const NET_W := 2.2
 const NET_H := 1.3
@@ -28,6 +29,9 @@ var s_scale := 1.0
 var s_shaft: MeshInstance3D
 var s_blade: MeshInstance3D
 var blade_local := Vector3(0.3, 0.03, -0.95)
+var s_stick: Node3D
+var last_v := Vector3.ZERO
+var caught := false
 var puck: RigidBody3D
 var goalie
 var reticle: MeshInstance3D
@@ -75,6 +79,7 @@ var pop_t := 99.0
 var pop_dur := 0.0
 
 var demo := false
+var closeup := 0
 var demo_aim := Vector3.ZERO
 var demo_shoot_z := 8.0
 var demo_wind := 0.2
@@ -115,6 +120,9 @@ func _ready() -> void:
 	if OS.has_feature("web"):
 		var q = JavaScriptBridge.eval("window.location.search", true)
 		demo = str(q).find("demo") >= 0
+		if str(q).find("closeup") >= 0:
+			closeup = int(str(q).get_slice("closeup=", 1).get_slice("&", 0))
+			menu.visible = false
 	if demo:
 		_start_round()
 
@@ -487,10 +495,8 @@ func _setup_shooter_model() -> void:
 		s_model.queue_free()
 		return
 	p_body.visible = false
-	var stick_mat := U.toon(Color("1f2033"), true, 0.012)
-	s_shaft = U.mi(U.box(Vector3(0.045, 1.0, 0.045)), stick_mat, player)
-	s_blade = U.mi(U.box(Vector3(0.34, 0.08, 0.04)), stick_mat, player)
-	U.mi(U.box(Vector3(0.05, 0.12, 0.05)), U.toon(Color.WHITE, false), s_shaft, Vector3(0, -0.3, 0))
+	s_stick = Gear.player_stick()
+	player.add_child(s_stick)
 
 
 ## Player-local point -> shooter model space.
@@ -514,24 +520,22 @@ func _pose_shooter(stride_amt: float, wind: float) -> void:
 		s_rig.aim(L + "UpLeg", L + "Leg", thigh)
 		s_rig.aim(L + "Leg", L + "Foot", shin)
 		s_rig.aim(L + "Foot", L + "ToeBase", Vector3(side * 0.3 * push, -0.2, 1.0).normalized())
-	# stick: blade carries the puck, winds up behind, swings through on release
-	var dangle := sin(stride * 0.5) * 0.12
-	var rest := Vector3(0.3 + dangle, 0.03, -0.95)
-	var blade := rest.lerp(Vector3(0.8, 0.95, 0.15), wind)
-	blade = blade.lerp(Vector3(0.05, 0.85, -1.55), swing)
-	blade_local = rest
-	var top := Vector3(0.02, 1.02, -0.3).lerp(Vector3(0.22, 1.25, -0.15), wind)
-	var low := top.lerp(blade, 0.36)
-	s_rig.reach("LeftArm", "LeftForeArm", "LeftHand", _to_model(top), Vector3(1, -1, -0.2))
-	s_rig.reach("RightArm", "RightForeArm", "RightHand", _to_model(low), Vector3(-1, -1, -0.2))
+	# stick: heel carries the puck, winds up behind, swings through on release
+	var dangle := sin(stride * 0.5) * 0.08
+	var rest := Vector3(0.32 + dangle, 0.035, -0.85)
+	var heel := rest.lerp(Vector3(0.75, 0.75, 0.35), wind)
+	heel = heel.lerp(Vector3(0.0, 0.7, -1.45), swing)
+	var top := Vector3(-0.05, 1.05, -0.2).lerp(Vector3(0.2, 1.3, -0.1), wind).lerp(Vector3(-0.1, 1.15, -0.55), swing)
+	var toe := Vector3(-0.35, 0.0, -1.0).lerp(Vector3(0.3, 0.6, -1.0), maxf(wind, swing))
+	var up := (top - heel).normalized()
+	var sb := Gear.stick_basis(up, toe)
+	s_stick.transform = Transform3D(sb, heel)
+	blade_local = rest + Vector3(-0.35, 0, -1.0).normalized() * 0.16
+	var grip_top := heel + up * 1.33
+	var grip_low := heel + up * 0.85
+	s_rig.reach("LeftArm", "LeftForeArm", "LeftHand", _to_model(grip_top), Vector3(1, -1, -0.2))
+	s_rig.reach("RightArm", "RightForeArm", "RightHand", _to_model(grip_low), Vector3(-1, -1, -0.2))
 	s_rig.apply()
-	var axis := (top - blade)
-	var length := axis.length() + 0.12
-	var up := axis.normalized()
-	s_shaft.transform = Transform3D(Basis(Quaternion(Vector3.UP, up)).scaled(Vector3(1, length, 1)), blade + up * (length * 0.5 - 0.02))
-	var fwd := Vector3(up.x, 0, up.z)
-	var yaw := atan2(-fwd.x, -fwd.z) if fwd.length() > 0.01 else 0.0
-	s_blade.transform = Transform3D(Basis(Vector3.UP, yaw + PI / 2), blade + Vector3(0, 0.01, 0) - Basis(Vector3.UP, yaw) * Vector3(0, 0, 0.12))
 
 
 func _build_puck() -> void:
@@ -553,6 +557,8 @@ func _build_puck() -> void:
 	cs.shape = sh
 	puck.add_child(cs)
 	U.mi(U.cyl(0.06, 0.04), U.toon(Color("15151c"), true, 0.012), puck)
+	puck.axis_lock_angular_x = true
+	puck.axis_lock_angular_z = true
 	puck.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	puck.freeze = true
 	add_child(puck)
@@ -866,6 +872,7 @@ func _start_attempt() -> void:
 	touched_goalie = false
 	resolved = false
 	shot_t = 0.0
+	caught = false
 	puck.freeze = true
 	puck.linear_velocity = Vector3.ZERO
 	puck.angular_velocity = Vector3.ZERO
@@ -885,7 +892,7 @@ func _shoot() -> void:
 		return
 	holding = false
 	var power := clampf(hold_t / MAX_WIND, 0.0, 1.0)
-	var speed := lerpf(22.0, 40.0, power)
+	var speed := lerpf(20.0, 32.0, power)
 	var spread := lerpf(0.05, 0.32, power * power)
 	var target := aim + Vector3(randf_range(-1, 1), randf_range(-1, 1), 0).limit_length(1.0) * spread
 	var from := puck.global_position
@@ -927,9 +934,44 @@ func _on_puck_hit(body: Node) -> void:
 		shake = 0.1
 	elif goalie.is_part(body):
 		if not touched_goalie:
-			play("save")
-			play("glove", 0.7)
+			call_deferred("_save_react", goalie.part_name(body), last_v.length())
 		touched_goalie = true
+
+
+## Each piece of gear handles the puck its own way.
+func _save_react(part: String, spd: float) -> void:
+	if resolved:
+		return
+	match part:
+		"glove":
+			caught = true
+			puck.freeze = true
+			goalie.glove_closed = 1.0
+			play("glove", 0.6, 2.0)
+			play("save", 1.2)
+			_miss("glove")
+		"blocker":
+			puck.linear_velocity = Vector3(-0.9, 0.55, 0.45).normalized() * maxf(7.0, spd * 0.45)
+			play("save", 1.3)
+		"padL", "padR", "stick":
+			var side := 1.0 if part == "padL" else (-1.0 if part == "padR" else randf_range(-1.0, 1.0))
+			puck.linear_velocity = Vector3(side * 0.6 + randf_range(-0.2, 0.2), 0.06, 1.0).normalized() * maxf(5.0, spd * 0.32)
+			play("save", 0.9)
+		_:
+			puck.linear_velocity = Vector3(randf_range(-0.4, 0.4), 1.4, 1.5)
+			play("save", 0.8)
+	puck.angular_velocity = Vector3(0, randf_range(-30, 30), 0)
+
+
+func _damp_puck() -> void:
+	puck.linear_velocity *= 0.15
+
+
+func _physics_process(_delta: float) -> void:
+	if caught:
+		puck.global_position = goalie.glove_pocket()
+	elif not puck.freeze:
+		last_v = puck.linear_velocity
 
 
 func _on_goal_area(body: Node) -> void:
@@ -940,6 +982,7 @@ func _on_goal_area(body: Node) -> void:
 
 func _goal() -> void:
 	resolved = true
+	call_deferred("_damp_puck")
 	goals += 1
 	combo += 1
 	best_combo = maxi(best_combo, combo)
@@ -989,15 +1032,16 @@ func _goal() -> void:
 func _miss(kind: String) -> void:
 	resolved = true
 	combo = 0
-	var txt := {"save": "SAVE!", "post": "POST!", "wide": "WIDE!", "poke": "POKE CHECK!"}
+	var txt := {"save": "SAVE!", "glove": "GLOVE SAVE!", "post": "POST!", "wide": "WIDE!", "poke": "POKE CHECK!"}
 	var quips := {
-		"save": ["Robbed!", "What a stop!", "Glove like a vacuum", "He read you"],
+		"save": ["Robbed!", "What a stop!", "He read you", "Kicked it out"],
+		"glove": ["Snagged!", "Flashed the leather", "In the basket"],
 		"post": ["So close!", "Ding!", "Iron!"],
 		"wide": ["Hit the net!", "Missed the cage"],
 		"poke": ["Shoot sooner!", "Too close!"],
 	}
 	var q: Array = quips[kind]
-	pop(str(txt[kind]), str(q[randi() % q.size()]), Color.WHITE if kind != "save" else Color("ff8fa3"), 0.6)
+	pop(str(txt[kind]), str(q[randi() % q.size()]), Color("ff8fa3") if kind == "save" or kind == "glove" else Color.WHITE, 0.6)
 	if kind == "poke":
 		goalie.poke()
 		play("poke")
@@ -1096,6 +1140,8 @@ func _process(delta: float) -> void:
 			_place_player(delta, 0.5)
 			cam.position = Vector3(sin(menu_t * 0.2) * 4.0, 2.6, 13.0)
 			cam.look_at(Vector3(0, 0.8, 0))
+			if closeup > 0:
+				_closeup_cam()
 			_carry_puck()
 		S.SKATE:
 			time_left -= delta
@@ -1188,6 +1234,33 @@ func _process(delta: float) -> void:
 		JavaScriptBridge.eval("window.__shootout={state:%d,score:%d,goals:%d,shots:%d,time:%.1f,pop:'%s',pa:%.2f,ps:%.2f,pw:%d,pv:%s}" % [state, score, goals, shots, time_left, l_pop.text, l_pop.modulate.a, l_pop.scale.x, int(l_pop.size.x), str(l_pop.is_visible_in_tree())])
 
 
+func _closeup_cam() -> void:
+	var g: Node3D = goalie
+	match closeup:
+		1: # goalie front, ready
+			cam.position = g.position + Vector3(0.0, 1.0, 3.2)
+			cam.look_at(g.position + Vector3(0, 0.7, 0))
+		2: # goalie butterfly + glove up
+			goalie.saving = true
+			goalie.bf_target = 1.0
+			goalie.glove_t = Vector3(0.75, 1.05, 0.3)
+			goalie.blocker_t = Vector3(-0.6, 0.6, 0.3)
+			cam.position = g.position + Vector3(0.6, 1.0, 3.0)
+			cam.look_at(g.position + Vector3(0, 0.6, 0))
+		3: # shooter side view
+			pz = 6.0
+			px = 0.0
+			cam.position = player.position + Vector3(-2.6, 1.2, -0.6)
+			cam.look_at(player.position + Vector3(0, 0.7, -0.4))
+		4: # shooter winding up, from behind
+			pz = 6.0
+			px = 0.0
+			holding = true
+			hold_t = MAX_WIND
+			cam.position = player.position + Vector3(1.4, 1.6, 2.4)
+			cam.look_at(player.position + Vector3(0, 0.8, -0.5))
+
+
 func _tick_clock() -> void:
 	var s := ceili(time_left)
 	if s <= 5 and s < last_tick and s > 0:
@@ -1228,7 +1301,7 @@ func _carry_puck() -> void:
 	if not puck.freeze:
 		return
 	if s_rig != null:
-		puck.global_position = player.global_position + Vector3(blade_local.x - 0.05, 0.025, blade_local.z - 0.12)
+		puck.global_position = player.global_position + Vector3(blade_local.x, 0.022, blade_local.z)
 		return
 	var dangle := sin(stride * 0.5) * 0.12
 	puck.global_position = player.global_position + Vector3(0.28 + dangle, 0.025, -0.95)

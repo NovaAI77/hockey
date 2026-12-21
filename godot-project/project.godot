@@ -23,7 +23,7 @@ pointing/emulate_mouse_from_touch=true
 
 [physics]
 
-common/physics_ticks_per_second=120
+common/physics_ticks_per_second=240
 common/max_physics_steps_per_frame=12
 
 [rendering]

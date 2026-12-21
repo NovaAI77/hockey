@@ -5,10 +5,11 @@ extends Node3D
 
 const U = preload("res://util.gd")
 const RigScript = preload("res://rig.gd")
+const Gear = preload("res://equipment.gd")
 
 const GLOVE_READY := Vector3(0.52, 0.8, 0.24)
 const BLOCKER_READY := Vector3(-0.52, 0.76, 0.24)
-const STICK_READY := Vector3(-0.1, 0.04, 0.42)
+const STICK_READY := Vector3(-0.32, 0.0, 0.42)
 
 var level := 0
 var base_x := 0.0
@@ -38,6 +39,10 @@ var bodies: Array = []
 var model: Node3D
 var rig = null
 var ms := 1.0
+var g_glove: Node3D
+var g_blocker: Node3D
+var g_stick: Node3D
+var glove_closed := 0.0
 
 
 func _ready() -> void:
@@ -115,11 +120,20 @@ func _setup_model() -> void:
 		model.queue_free()
 		return
 	for k in parts:
-		if k == "stick":
-			continue
 		for c in (parts[k] as Node).get_children():
 			if c is GeometryInstance3D:
 				(c as GeometryInstance3D).visible = false
+	g_glove = Gear.trapper()
+	g_blocker = Gear.blocker()
+	g_stick = Gear.goalie_stick()
+	for gn in [g_glove, g_blocker]:
+		(gn as Node3D).scale = Vector3.ONE * 1.15
+	add_child(g_glove)
+	add_child(g_blocker)
+	add_child(g_stick)
+	(((parts["glove"] as Node).get_child(0) as CollisionShape3D).shape as BoxShape3D).size = Vector3(0.38, 0.44, 0.16)
+	(((parts["blocker"] as Node).get_child(0) as CollisionShape3D).shape as BoxShape3D).size = Vector3(0.27, 0.45, 0.09)
+	(((parts["stick"] as Node).get_child(0) as CollisionShape3D).shape as BoxShape3D).size = Vector3(0.44, 0.11, 0.07)
 	var shin: float = rig.bone_len("LeftLeg", "LeftFoot") * ms
 	for pn in ["padL", "padR"]:
 		var cs: CollisionShape3D = (parts[pn] as Node).get_child(0)
@@ -213,7 +227,7 @@ func start_save(pos: Vector3, vel: Vector3) -> void:
 
 func poke() -> void:
 	saving = true
-	stick_t = Vector3(0.0, 0.04, 2.4)
+	stick_t = Vector3(-0.2, 0.0, 1.9)
 	bf_target = 0.6
 
 
@@ -231,7 +245,7 @@ func _commit() -> void:
 	var lx := l.x - push
 	if l.y < 0.42:
 		bf_target = 1.0
-		stick_t = Vector3(clampf(lx, -0.7, 0.7), 0.04, 0.42)
+		stick_t = Vector3(clampf(lx - 0.2, -0.8, 0.5), 0.0, 0.42)
 		shift_target = clampf(lx * 0.4, -0.25, 0.25)
 	elif lx > 0.1:
 		glove_t = _reach(Vector3(0.2, 1.12, 0.2), Vector3(lx, l.y, 0.26), 0.95)
@@ -282,7 +296,6 @@ func _physics_process(delta: float) -> void:
 		bp.y += drop * 0.8
 	if rig != null:
 		_pose_model(gp, bp, bob)
-		_pose("stick", stick_p + Vector3(body_shift, 0, 0), Vector3.ZERO)
 		return
 	_pose("body", Vector3(body_shift, by + bob, 0), Vector3(0, 0, lean))
 	_pose("head", Vector3(body_shift - lean * 0.6, by + 0.66 + bob, 0.03), Vector3(0, 0, lean))
@@ -326,8 +339,56 @@ func _pose_model(gp: Vector3, bp: Vector3, bob: float) -> void:
 		var dir := (a - b).normalized()
 		var pb: AnimatableBody3D = parts["padL" if sd > 0 else "padR"]
 		pb.transform = Transform3D(Basis(Quaternion(Vector3.UP, dir)), (a + b) * 0.5 + Vector3(0, 0, 0.06))
-	_pose("glove", rig.pos("LeftHand") * s + Vector3(0.05, 0.02, 0.05), Vector3(0, 0, -0.3))
-	_pose("blocker", rig.pos("RightHand") * s + Vector3(-0.04, 0.0, 0.05), Vector3(0, 0, 0.2))
+	# trapper on the left hand, pocket facing the shooter
+	var hl: Vector3 = rig.pos("LeftHand") * s
+	var fal: Vector3 = (hl - rig.pos("LeftForeArm") * s).normalized()
+	var gb := _gear_basis(fal, 0.45)
+	glove_closed = move_toward(glove_closed, 0.0, 0.02)
+	var gpos := hl + gb.y * 0.07 + gb.z * 0.03
+	g_glove.transform = Transform3D(gb.scaled(Vector3(1.15, 1.15 * (1.0 - glove_closed * 0.25), 1.15)), gpos)
+	(parts["glove"] as AnimatableBody3D).transform = Transform3D(gb, gpos + gb.y * 0.04)
+	# blocker on the right hand, board facing the shooter
+	var hr: Vector3 = rig.pos("RightHand") * s
+	var far: Vector3 = (hr - rig.pos("RightForeArm") * s).normalized()
+	var bb := _gear_basis(far, 0.35)
+	var bpos := hr + bb.y * 0.03 - bb.x * 0.04
+	g_blocker.transform = Transform3D(bb.scaled(Vector3.ONE * 1.15), bpos)
+	(parts["blocker"] as AnimatableBody3D).transform = Transform3D(bb, bpos + bb * Vector3(-0.035, 0.035, 0.06))
+	# stick: held in the blocker hand, heel on the ice in front of the pads
+	var heel := stick_p + Vector3(body_shift, 0, 0)
+	heel.y = 0.0
+	var up := (hr - heel)
+	if up.length() < 0.2:
+		up = Vector3.UP
+	up = up.normalized()
+	var sx := Vector3(1, 0, 0) - up * up.x
+	sx = sx.normalized()
+	var sb := Basis(sx, up, sx.cross(up).normalized())
+	g_stick.transform = Transform3D(sb, heel)
+	(parts["stick"] as AnimatableBody3D).transform = Transform3D(sb, heel + sb * Vector3(0.2, 0.05, 0.0))
+
+
+## Gear faces the shooter (+Z) with its long axis following the forearm a bit.
+func _gear_basis(forearm: Vector3, follow: float) -> Basis:
+	var y := (Vector3.UP * (1.0 - follow) + forearm * follow).normalized()
+	var z := Vector3(0, 0, 1)
+	z = (z - y * z.dot(y)).normalized()
+	var x := y.cross(z).normalized()
+	return Basis(x, y, z)
+
+
+func part_name(body: Object) -> String:
+	for k in parts:
+		if parts[k] == body:
+			return k
+	return ""
+
+
+## Puck caught: where it sits in the glove (goalie-local -> world).
+func glove_pocket() -> Vector3:
+	if g_glove:
+		return g_glove.global_transform * Vector3(0.01, 0.05, 0.06)
+	return (parts["glove"] as Node3D).global_position
 
 
 func _pose(n: String, p: Vector3, r: Vector3) -> void:
