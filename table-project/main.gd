@@ -223,7 +223,8 @@ const TEAMS := [
 	["RED", "d7263d"], ["BLUE", "1f4fbf"], ["GREEN", "1d8a4e"], ["GOLD", "f2a900"], ["ORANGE", "ff6a13"],
 	["PURPLE", "6b3fa0"], ["NAVY", "1d2b53"], ["BLACK", "2a2a2a"], ["TEAL", "0e8c8c"], ["WHITE", "eeeeee"],
 ]
-const SOUND_NAMES := ["horn", "cheer", "crowd_loop", "menu_music", "hit", "board", "ping", "whistle", "buzzer", "spin", "drop", "click"]
+const VOICES := ["voice_nicehands", "voice_skateyahoser", "voice_hands", "voice_heyref"]
+const SOUND_NAMES := ["ambiance", "voice_nicehands", "voice_skateyahoser", "voice_hands", "voice_heyref", "horn", "cheer", "crowd_loop", "menu_music", "hit", "board", "ping", "whistle", "buzzer", "spin", "drop", "click"]
 
 var team_idx := 0
 var ui_layer: CanvasLayer
@@ -232,6 +233,9 @@ var opp_idx := 1
 var music_vol := 0.7
 var sfx_vol := 0.9
 var music_player: AudioStreamPlayer
+var voice_player: AudioStreamPlayer
+var next_voice := 10.0
+var last_voice := ""
 var crowd_player: AudioStreamPlayer
 var swatches := [[], []]
 var l_team_names: Array = []
@@ -255,7 +259,7 @@ func _build_sfx() -> void:
 			if ResourceLoader.exists(path):
 				sfx[n] = load(path)
 				break
-	for loop_name in ["crowd_loop", "menu_music"]:
+	for loop_name in ["ambiance", "crowd_loop", "menu_music"]:
 		if sfx.has(loop_name):
 			var st = sfx[loop_name]
 			if st is AudioStreamOggVorbis or st is AudioStreamMP3:
@@ -270,6 +274,9 @@ func _build_sfx() -> void:
 	crowd_player.bus = "SFX"
 	crowd_player.volume_db = -10.0
 	add_child(crowd_player)
+	voice_player = AudioStreamPlayer.new()
+	voice_player.bus = "SFX"
+	add_child(voice_player)
 	for i in 12:
 		var a := AudioStreamPlayer.new()
 		a.bus = "SFX"
@@ -305,12 +312,34 @@ func _music(on: bool) -> void:
 
 
 func _crowd(on: bool) -> void:
-	if on and sfx.has("crowd_loop"):
+	var bed := "ambiance" if sfx.has("ambiance") else "crowd_loop"
+	if on and sfx.has(bed):
 		if not crowd_player.playing:
-			crowd_player.stream = sfx["crowd_loop"]
+			crowd_player.stream = sfx[bed]
+			crowd_player.volume_db = -2.0 if bed == "ambiance" else -10.0
 			crowd_player.play()
+		next_voice = randf_range(6.0, 12.0)
 	elif not on:
 		crowd_player.stop()
+
+
+func _voices(dt: float) -> void:
+	if state != S.PLAY or demo:
+		return
+	next_voice -= dt
+	if next_voice > 0.0:
+		return
+	var pool := []
+	for v in VOICES:
+		if sfx.has(v) and v != last_voice:
+			pool.append(v)
+	if pool.is_empty():
+		return
+	last_voice = pool[randi() % pool.size()]
+	voice_player.stream = sfx[last_voice]
+	voice_player.pitch_scale = randf_range(0.97, 1.03)
+	voice_player.play()
+	next_voice = randf_range(9.0, 20.0)
 
 
 func _apply_volumes() -> void:
@@ -1429,6 +1458,7 @@ func _game_over() -> void:
 
 
 func _process(delta: float) -> void:
+	_voices(delta)
 	puck_node.position = Vector3(puck_p.x, 0, puck_p.y)
 	puck_node.rotation.y = puck_spin
 	# active-player ring
