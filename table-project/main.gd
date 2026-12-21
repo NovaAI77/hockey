@@ -16,7 +16,7 @@ const SUBSTEPS := 6
 const FRICTION := 0.55      # per second, exponential
 const MAX_SPEED := 3.6
 const BOARD_E := 0.72
-const SLIDE_SPEED := 1.9    # how fast you can move a figure along its slot
+const SLIDE_SPEED := 2.8    # how fast you can move a figure along its slot
 const WIND_MAX := 0.32      # seconds of hold for a full-power shot
 const SKATER_H := 0.16
 const GOALIE_H := 0.15
@@ -110,6 +110,7 @@ func _ready() -> void:
 	demo = qs.find("demo") >= 0
 	debug_shapes = qs.find("debug") >= 0
 	beauty = qs.find("beauty") >= 0
+	spin_test = qs.find("spintest") >= 0
 	if qs.find("retro") >= 0:
 		_set_mode(M.RETRO)
 	if qs.find("zoom=") >= 0:
@@ -231,7 +232,80 @@ func _add_figure(ln: Dictionary) -> void:
 	if kind == "skater":
 		f["home"] = 0.62 if (f["a"] as Vector2).distance_to(Vector2.ZERO) < 0.4 and absf((f["a"] as Vector2).y) < 0.1 else 0.5
 	f["t"] = f["home"]
+	f["swish"] = _make_swish(f)
+	f["swish_a"] = 0.0
+	f["spin_total"] = 0.0
 	figs.append(f)
+
+
+var spin_test := false
+const SWISH_SWEEP := 2.8   # radians of arc the trail can cover
+
+# A flat fan of colour that trails the stick blade while a figure spins.
+func _make_swish(f: Dictionary) -> MeshInstance3D:
+	var c := Vector2(0, -0.08)
+	for b in f["boxes"]:
+		if b["blade"]:
+			c = b["c"]
+	var r := c.length()
+	var dir := c / maxf(r, 1e-4)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := 28
+	var r_in := r * 0.3
+	var r_out := r * 1.25
+	for i in n:
+		var s0 := SWISH_SWEEP * i / n
+		var s1 := SWISH_SWEEP * (i + 1) / n
+		var a0 := rot2(dir, -s0)
+		var a1 := rot2(dir, -s1)
+		var q := [Vector3(a0.x * r_in, 0, a0.y * r_in), Vector3(a0.x * r_out, 0, a0.y * r_out),
+			Vector3(a1.x * r_out, 0, a1.y * r_out), Vector3(a1.x * r_in, 0, a1.y * r_in)]
+		var uv := [Vector2(float(i) / n, 0), Vector2(float(i) / n, 1), Vector2(float(i + 1) / n, 1), Vector2(float(i + 1) / n, 0)]
+		for k in [0, 1, 2, 0, 2, 3]:
+			st.set_uv(uv[k])
+			st.add_vertex(q[k])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, blend_mix, cull_disabled, depth_draw_never;
+uniform vec4 col : source_color = vec4(1.0);
+uniform float amount = 0.0;
+uniform float len = 1.0;
+void fragment() {
+	float u = UV.x / max(len, 0.001);
+	if (u > 1.0) discard;
+	float head = pow(1.0 - u, 1.1);
+	float rim = smoothstep(0.0, 0.55, UV.y) * (1.0 - smoothstep(0.82, 1.0, UV.y));
+	float edge = smoothstep(0.7, 0.92, UV.y) * (1.0 - smoothstep(0.92, 1.0, UV.y));
+	float inner = smoothstep(0.0, 0.4, UV.y) * (1.0 - smoothstep(0.93, 1.0, UV.y));
+	ALBEDO = mix(col.rgb, vec3(1.0), edge * 0.7);
+	ALPHA = clamp(amount * head * inner * (0.75 + edge * 0.5) * 1.3, 0.0, 0.95);
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	mi.material_override = m
+	mi.position = Vector3(0, 0.014, 0)
+	mi.visible = false
+	(f["node"] as Node3D).add_child(mi)
+	return mi
+
+
+func _update_swish(f: Dictionary, dt: float) -> void:
+	var mi: MeshInstance3D = f["swish"]
+	var spinning := float(f["spin_left"]) > 0.0
+	var a: float = f["swish_a"]
+	a = move_toward(a, 1.0 if spinning else 0.0, dt * (14.0 if spinning else 5.0))
+	f["swish_a"] = a
+	mi.visible = a > 0.01
+	if mi.visible:
+		var done := float(f["spin_total"]) - float(f["spin_left"]) if spinning else SWISH_SWEEP
+		var m: ShaderMaterial = mi.material_override
+		m.set_shader_parameter("amount", a)
+		m.set_shader_parameter("len", clampf(done / SWISH_SWEEP, 0.05, 1.0))
 
 
 func _build_puck() -> void:
@@ -390,7 +464,11 @@ func _team_name(team: int) -> String:
 func _apply_teams() -> void:
 	for f in figs:
 		var c := _team_color(int(f["team"]))
+		if f.has("swish"):
+			((f["swish"] as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("col", c)
 		for mi in (f["node"] as Node).find_children("*", "MeshInstance3D", true, false):
+			if mi == f.get("swish"):
+				continue
 			var m := (mi as MeshInstance3D).material_override as ShaderMaterial
 			if m:
 				m.set_shader_parameter("team", c)
@@ -935,6 +1013,7 @@ func _start_spin(f: Dictionary, power: float) -> void:
 	f["power"] = power
 	var wound := -float(f["rot"])
 	f["spin_left"] = TAU + maxf(wound, 0.0)
+	f["spin_total"] = f["spin_left"]
 	f["omega"] = 26.0 + power * 12.0
 	f["cool"] = 0.45
 	f["fired"] = false
@@ -1127,7 +1206,7 @@ func _move_toward_t(f: Dictionary, target_t: float, speed: float, dt: float) -> 
 
 
 func _ai(f: Dictionary, dt: float, human_side: bool) -> void:
-	var speeds := [0.75, 1.15, 1.6]
+	var speeds := [1.0, 1.5, 2.1]
 	var reacts := [0.35, 0.2, 0.1]
 	var lvl := difficulty if not human_side else 2
 	var team: int = f["team"]
@@ -1150,14 +1229,14 @@ func _ai(f: Dictionary, dt: float, human_side: bool) -> void:
 		# goalies read the play with a lag, so quick shots to the corners can beat them
 		var rates := [2.5, 4.0, 6.5]
 		f["track"] = lerpf(float(f.get("track", 0.0)), puck_p.x * 0.8, 1.0 - exp(-dt * rates[lvl]))
-		var gspeed: float = [0.55, 0.75, 1.0][lvl]
+		var gspeed: float = [0.7, 0.95, 1.25][lvl]
 		var gz := (f["pos"] as Vector2).y
 		# a shot coming in: read where it crosses the crease and slide across
 		if shot_clock > [0.16, 0.11, 0.07][lvl] and shot_clock < 0.7 and last_touch != int(f["team"]) and absf(puck_v.y) > 0.5 and signf(puck_v.y) == signf(gz):
 			var tt := (gz - puck_p.y) / puck_v.y
 			if tt > 0.0:
 				f["track"] = puck_p.x + puck_v.x * tt
-				gspeed = [0.9, 1.1, 1.35][lvl]
+				gspeed = [1.1, 1.4, 1.7][lvl]
 		want = _lane_t(f, Vector2(f["track"], 0))
 		_move_toward_t(f, want, gspeed, dt)
 	else:
@@ -1252,7 +1331,7 @@ func _super_human_move(f: Dictionary, dt: float) -> void:
 		dir = (1.0 if up else 0.0) - (1.0 if down else 0.0)
 		dir *= signf(a.y - b.y)
 	if dir != 0.0:
-		f["t"] = clampf(float(f["t"]) + dir * SLIDE_SPEED * 0.8 * dt / maxf(length, 0.01), 0.0, 1.0)
+		f["t"] = clampf(float(f["t"]) + dir * SLIDE_SPEED * dt / maxf(length, 0.01), 0.0, 1.0)
 	elif touches.size() > 0:
 		var off := _blade_world(f) - (f["pos"] as Vector2)
 		_move_toward_t(f, _lane_t(f, mouse_pt - off * 0.6), SLIDE_SPEED, dt)
@@ -1265,6 +1344,7 @@ func _place_figures() -> void:
 		f["pos"] = p
 		n.position = Vector3(p.x, 0, p.y)
 		n.rotation.y = _yaw(f)
+		_update_swish(f, get_physics_process_delta_time())
 
 
 # ---------------------------------------------------------- puck physics ----
@@ -1444,6 +1524,9 @@ func _collide_figure(f: Dictionary) -> void:
 # ------------------------------------------------------------------- loop ----
 
 func _physics_process(delta: float) -> void:
+	if spin_test and Engine.get_physics_frames() % 50 == 0:
+		for f in figs:
+			_start_spin(f, 0.6)
 	if sim_time > 0.0:
 		sim_clock += delta
 		if sim_clock >= sim_time:
