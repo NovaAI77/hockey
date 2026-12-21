@@ -1937,7 +1937,7 @@ func _process(delta: float) -> void:
 		lamp_goal.light_energy = 0.0
 	l_score.text = "%s  %d  –  %d  %s" % [_team_name(1), score[0], score[1], _team_name(-1)] if state != S.MENU else ""
 	l_hint.visible = state == S.PLAY or state == S.FACEOFF
-	pass_btn.visible = mode == M.SUPER and (state == S.PLAY or state == S.FACEOFF) and (OS.has_feature("web") or DisplayServer.is_touchscreen_available())
+	pass_btn.visible = mode == M.SUPER and (state == S.PLAY or state == S.FACEOFF) and DisplayServer.is_touchscreen_available()
 	shoot_btn.visible = pass_btn.visible
 	if demo and OS.has_feature("web"):
 		var inside := absf(puck_p.x) < Table.W / 2 + 0.01 and absf(puck_p.y) < Table.L / 2 + 0.01
