@@ -17,12 +17,13 @@ Two modes, picked on the menu:
 
 | Action | Keyboard | Mouse | Touch |
 |---|---|---|---|
-| Move along the slot (goalie: left/right) | W/S or arrows | move the mouse | drag |
+| Move along the slot (goalie: A/D or left/right) | W/S or up/down arrows | — | drag |
 | Pass to the best open teammate | Z or J | left click | PASS button |
 | Shoot | X or K | right click | SHOOT button |
 
+Touch the puck and it sticks to your stick until an opponent poke-checks you (his spinning stick hits the puck or your stick).
 Passes are usually clean but can be picked off now and then; the computer passes too.
-Without the puck, Shoot spins your player to knock it off an opponent's stick.
+Without the puck, Shoot spins your player to poke-check.
 
 Zoom in either mode: mouse wheel, + / −, or pinch.
 

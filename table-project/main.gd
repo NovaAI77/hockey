@@ -72,6 +72,7 @@ var shot_time := -9.0
 var n_saves := 0
 var n_blocks := 0
 var n_passes := 0
+var n_pokes := 0
 var shot_lift := false
 var shot_clock := 9.0
 var sim_time := 0.0
@@ -403,10 +404,10 @@ func _set_mode(i: int) -> void:
 		(mode_btns[k] as Button).modulate = Color(1, 1, 1, 1) if k == i else Color(1, 1, 1, 0.45)
 	if l_mode:
 		l_mode.text = ("RETRO: just like the old table. Slide with the mouse or your finger, hold and release to spin.\nWhere the puck goes is all physics, so timing and angles are everything." if i == M.RETRO
-			else "SUPER: W/S, arrows or the mouse to move.  Z / J / left-click = PASS   X / K / right-click = SHOOT.\nPasses find the best open teammate and can be picked off now and then. The computer passes too.")
+			else "SUPER: W/S or the up/down arrows to move (goalie: A/D or left/right).  Z / J = PASS   X / K = SHOOT.\nTouch the puck and it sticks to your stick until someone poke-checks you. The computer passes too.")
 	if l_hint:
 		l_hint.text = ("Move to slide  •  hold & release to spin  •  wheel / pinch to zoom" if i == M.RETRO
-			else "W/S or mouse to move  •  Z / left-click pass  •  X / right-click shoot  •  wheel / pinch to zoom")
+			else "W/S or ↑/↓ to move  •  Z / J pass  •  X / K shoot  •  wheel / pinch to zoom")
 
 
 func msg(text: String, sub: String = "", col: Color = Color("ffd23f")) -> void:
@@ -891,7 +892,7 @@ func _super_human_move(f: Dictionary, dt: float) -> void:
 		dir *= signf(a.y - b.y)
 	if dir != 0.0:
 		f["t"] = clampf(float(f["t"]) + dir * SLIDE_SPEED * 0.8 * dt / maxf(length, 0.01), 0.0, 1.0)
-	elif mouse_seen > 0.0 or touches.size() > 0:
+	elif touches.size() > 0:
 		var off := _blade_world(f) - (f["pos"] as Vector2)
 		_move_toward_t(f, _lane_t(f, mouse_pt - off * 0.6), SLIDE_SPEED, dt)
 
@@ -913,13 +914,15 @@ func _physics_step(dt: float) -> void:
 		puck_v = carrier["vel"]
 		# an opponent's spinning stick knocks it loose
 		for o in figs:
-			if int(o["team"]) != int(carrier["team"]) and float(o["spin_left"]) > 0.0 and _blade_world(o).distance_to(puck_p) < 0.045:
+			var ob := _blade_world(o)
+			if int(o["team"]) != int(carrier["team"]) and float(o["spin_left"]) > 0.0 and (ob.distance_to(puck_p) < 0.045 or ob.distance_to(_blade_world(carrier)) < 0.05):
 				var c = carrier
 				_release(c)
 				c["cool_cap"] = 0.5
 				var a := randf() * TAU
 				puck_v = Vector2(cos(a), sin(a)) * 1.2
 				play("clack", 1.1)
+				n_pokes += 1
 				break
 		return
 	shot_clock += dt
@@ -1013,7 +1016,7 @@ func _collide_figure(f: Dictionary) -> void:
 		if in_pass and f != pass_info["to"] and f != pass_info["cut"]:
 			return   # a clean pass slides past everyone else
 		if float(f.get("cool_cap", 0.0)) <= 0.0 and _blade_world(f).distance_to(puck_p) < PUCK_R + 0.03:
-			if (in_pass) or puck_v.length() < 2.2 or randf() < 0.3:
+			if true:
 				if in_pass and f == pass_info["cut"]:
 					msg("", "Picked off!", Color.WHITE)
 					get_tree().create_timer(0.9).timeout.connect(func(): if state == S.PLAY: msg("", ""))
@@ -1048,6 +1051,13 @@ func _collide_figure(f: Dictionary) -> void:
 			else:
 				n = ay * signf(q.y if q.y != 0 else 1.0)
 				pen = ey + PUCK_R
+		if mode == M.SUPER and state == S.PLAY and float(f.get("cool_cap", 0.0)) <= 0.0:
+			# Super: whoever touches the puck gets it on his stick
+			if not pass_info.is_empty() and f == pass_info["cut"]:
+				msg("", "Picked off!", Color.WHITE)
+				get_tree().create_timer(0.9).timeout.connect(func(): if state == S.PLAY: msg("", ""))
+			_capture(f)
+			return
 		puck_p += n * pen
 		var contact := puck_p - n * PUCK_R
 		var off := contact - fp
@@ -1076,7 +1086,7 @@ func _physics_process(delta: float) -> void:
 	if sim_time > 0.0:
 		sim_clock += delta
 		if sim_clock >= sim_time:
-			print("SIM mode=%d red=%d blue=%d shots=%d passes=%d cuts=%d spins=%d saves=%d blocks=%d nudges=%d inside=%s" % [mode, score[0], score[1], n_shots, n_passes, n_cuts, n_spins, n_saves, n_blocks, n_nudges, str(absf(puck_p.x) < Table.W / 2 + 0.01 and absf(puck_p.y) < Table.L / 2 + 0.01)])
+			print("SIM pokes=%d mode=%d red=%d blue=%d shots=%d passes=%d cuts=%d spins=%d saves=%d blocks=%d nudges=%d inside=%s" % [n_pokes, mode, score[0], score[1], n_shots, n_passes, n_cuts, n_spins, n_saves, n_blocks, n_nudges, str(absf(puck_p.x) < Table.W / 2 + 0.01 and absf(puck_p.y) < Table.L / 2 + 0.01)])
 			get_tree().quit()
 			return
 	hit_cool = maxf(0.0, hit_cool - delta)
