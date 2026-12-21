@@ -7,6 +7,7 @@ extends Node3D
 
 const U = preload("res://util.gd")
 const Fig = preload("res://figure.gd")
+const Arena = preload("res://arena.gd")
 const Table = preload("res://table.gd")
 
 const PUCK_R := 0.016
@@ -131,20 +132,25 @@ func _ready() -> void:
 func _build_world() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("1c1714")
+	env.background_color = Color("04060d")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("fff0dc")
-	env.ambient_light_energy = 0.4
+	env.ambient_light_color = Color("a8c4ff")
+	env.ambient_light_energy = 0.32
 	var sky := Sky.new()
 	var sm := ProceduralSkyMaterial.new()
-	sm.sky_top_color = Color("3b4a66")
-	sm.sky_horizon_color = Color("e8e2d6")
-	sm.ground_bottom_color = Color("1a1714")
-	sm.ground_horizon_color = Color("6a6056")
+	sm.sky_top_color = Color("0b1430")
+	sm.sky_horizon_color = Color("3a6f9e")
+	sm.ground_bottom_color = Color("05070d")
+	sm.ground_horizon_color = Color("1c3350")
 	sky.sky_material = sm
 	env.sky = sky
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 0.85
+	env.glow_enabled = true
+	env.glow_intensity = 0.6
+	env.glow_bloom = 0.0
+	env.glow_hdr_threshold = 1.0
 	if not OS.has_feature("web"):
 		# Desktop (Forward+): reflections on the ice and tin, contact shadows, glow.
 		env.ssr_enabled = true
@@ -159,9 +165,9 @@ func _build_world() -> void:
 		env.ssil_enabled = true
 		env.ssil_radius = 0.25
 		env.glow_enabled = true
-		env.glow_intensity = 0.35
-		env.glow_bloom = 0.04
-		env.glow_hdr_threshold = 1.1
+		env.glow_intensity = 0.45
+		env.glow_bloom = 0.0
+		env.glow_hdr_threshold = 1.15
 		env.tonemap_mode = Environment.TONE_MAPPER_AGX
 		env.tonemap_exposure = 0.95
 		get_viewport().msaa_3d = Viewport.MSAA_4X
@@ -173,7 +179,8 @@ func _build_world() -> void:
 	add_child(we)
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-62, 18, 0)
-	key.light_energy = 1.1
+	key.light_energy = 1.0
+	key.light_color = Color("e6f0ff")
 	key.shadow_enabled = true
 	key.directional_shadow_max_distance = 6.0
 	add_child(key)
@@ -182,8 +189,8 @@ func _build_world() -> void:
 	lamp.rotation_degrees = Vector3(-90, 0, 0)
 	lamp.spot_angle = 45
 	lamp.spot_range = 4
-	lamp.light_energy = 0.6
-	lamp.light_color = Color("fff1d6")
+	lamp.light_energy = 1.1
+	lamp.light_color = Color("eef8ff")
 	if not OS.has_feature("web"):
 		lamp.shadow_enabled = true
 		lamp.light_size = 0.3
@@ -195,9 +202,15 @@ func _build_world() -> void:
 	lamp_goal.light_energy = 0.0
 	lamp_goal.omni_range = 1.5
 	add_child(lamp_goal)
-	var floor_mat := StandardMaterial3D.new()
-	floor_mat.albedo_color = Color("221c18")
-	U.mi(U.box(Vector3(8, 0.02, 8)), floor_mat, self, Vector3(0, -0.9, 0))
+	# cyan fill from the neon, so the tin figures pick up the arena colour
+	for sx in [-1.0, 1.0]:
+		var fill := OmniLight3D.new()
+		fill.light_color = Color("3ad8ff")
+		fill.light_energy = 0.5
+		fill.omni_range = 1.6
+		fill.position = Vector3(sx * 0.95, 0.35, 0.0)
+		add_child(fill)
+	Arena.build(self)
 
 	cam = Camera3D.new()
 	cam.fov = 45
@@ -479,7 +492,7 @@ func _apply_teams() -> void:
 			var sel := i == (team_idx if k == 0 else opp_idx)
 			b.scale = Vector2.ONE * (1.18 if sel else 1.0)
 			var sb := b.get_theme_stylebox("normal") as StyleBoxFlat
-			sb.border_color = Color("ffd23f") if sel else Color("120d0a")
+			sb.border_color = Color("ffd23f") if sel else Color("08122a")
 			sb.set_border_width_all(4 if sel else 2)
 	for k in l_team_names.size():
 		(l_team_names[k] as Label).text = TEAMS[team_idx if k == 0 else opp_idx][0]
@@ -531,7 +544,7 @@ func _lbl(text: String, size: int, color: Color, parent: Node, font: Font = null
 	ls.font_size = size
 	ls.font_color = color
 	ls.outline_size = int(size * 0.22)
-	ls.outline_color = Color("120d0a")
+	ls.outline_color = Color("08122a")
 	l.label_settings = ls
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -539,7 +552,7 @@ func _lbl(text: String, size: int, color: Color, parent: Node, font: Font = null
 	return l
 
 
-func _style(col: Color, radius: int = 12, border: int = 3, bcol: Color = Color("120d0a")) -> StyleBoxFlat:
+func _style(col: Color, radius: int = 12, border: int = 3, bcol: Color = Color("08122a")) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = col
 	sb.set_corner_radius_all(radius)
@@ -575,7 +588,7 @@ func _section(parent: Node, title: String) -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	parent.add_child(v)
-	var l := _lbl(title, 17, Color("c9b79c"), v, font_ui_bold)
+	var l := _lbl(title, 17, Color("7fb2e5"), v, font_ui_bold)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	l.label_settings.outline_size = 0
 	return v
@@ -601,9 +614,9 @@ func _slider(parent: Node, label: String, value: float, cb: Callable) -> void:
 	sl.value = value
 	sl.custom_minimum_size = Vector2(300, 28)
 	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sl.add_theme_stylebox_override("slider", _style(Color("2b2420"), 6, 1))
-	sl.add_theme_stylebox_override("grabber_area", _style(Color("c8202f"), 6, 1))
-	sl.add_theme_stylebox_override("grabber_area_highlight", _style(Color("e2384a"), 6, 1))
+	sl.add_theme_stylebox_override("slider", _style(Color("0f1a33"), 6, 1))
+	sl.add_theme_stylebox_override("grabber_area", _style(Color("2ec8ff"), 6, 1))
+	sl.add_theme_stylebox_override("grabber_area_highlight", _style(Color("6fe0ff"), 6, 1))
 	sl.value_changed.connect(cb)
 	h.add_child(sl)
 
@@ -640,7 +653,7 @@ func _build_ui() -> void:
 	l_hint.offset_top = -40
 	l_hint.offset_bottom = -10
 
-	pass_btn = _btn("PASS", hud, Color("2350b8"), 24)
+	pass_btn = _btn("PASS", hud, Color("1688d6"), 24)
 	pass_btn.custom_minimum_size = Vector2(140, 66)
 	pass_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	pass_btn.offset_left = -320
@@ -648,7 +661,7 @@ func _build_ui() -> void:
 	pass_btn.offset_top = -130
 	pass_btn.offset_bottom = -58
 	pass_btn.pressed.connect(func(): _human_pass())
-	shoot_btn = _btn("SHOOT", hud, Color("c8202f"), 24)
+	shoot_btn = _btn("SHOOT", hud, Color("f2561d"), 24)
 	shoot_btn.custom_minimum_size = Vector2(140, 66)
 	shoot_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	shoot_btn.offset_left = -165
@@ -665,14 +678,14 @@ func _build_ui() -> void:
 	var shade := ColorRect.new()
 	shade.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 	shade.offset_right = 600
-	shade.color = Color(0.05, 0.035, 0.025, 0.82)
+	shade.color = Color(0.02, 0.035, 0.08, 0.84)
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	menu.add_child(shade)
 	var edge := ColorRect.new()
 	edge.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 	edge.offset_left = 600
-	edge.offset_right = 606
-	edge.color = Color("c8202f")
+	edge.offset_right = 604
+	edge.color = Color("2ee6ff")
 	menu.add_child(edge)
 	var mc := MarginContainer.new()
 	mc.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
@@ -685,18 +698,20 @@ func _build_ui() -> void:
 	var mv := VBoxContainer.new()
 	mv.add_theme_constant_override("separation", 9)
 	mc.add_child(mv)
-	var title := _lbl("TABLE HOCKEY", 50, Color.WHITE, mv, font_title)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	title.label_settings.outline_color = Color("c8202f")
-	title.label_settings.outline_size = 14
-	var sub := _lbl("First to %d wins" % WIN_SCORE, 22, Color("ffd23f"), mv)
+	var title := TextureRect.new()
+	title.texture = load("res://art/title_wide.png")
+	title.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	title.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	title.custom_minimum_size = Vector2(520, 72)
+	mv.add_child(title)
+	var sub := _lbl("First to %d wins" % WIN_SCORE, 22, Color("5fe9ff"), mv)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	sub.label_settings.outline_size = 0
 
 	var sm := _section(mv, "MODE")
 	var mrow := _row(sm, 10)
 	for i in 2:
-		var b := _btn(["RETRO", "SUPER"][i], mrow, Color("8a5a2b") if i == 0 else Color("2350b8"), 26)
+		var b := _btn(["RETRO", "SUPER"][i], mrow, Color("e0611a") if i == 0 else Color("1688d6"), 26)
 		b.custom_minimum_size = Vector2(250, 52)
 		b.pressed.connect(_set_mode.bind(i))
 		mode_btns.append(b)
@@ -730,7 +745,7 @@ func _build_ui() -> void:
 	var sd := _section(mv, "DIFFICULTY")
 	var drow := _row(sd, 10)
 	for i in 3:
-		var b := _btn(["EASY", "NORMAL", "HARD"][i], drow, Color("3a3f4a"), 20)
+		var b := _btn(["EASY", "NORMAL", "HARD"][i], drow, Color("1c2a4a"), 20)
 		b.custom_minimum_size = Vector2(164, 44)
 		b.pressed.connect(_set_difficulty.bind(i))
 		diff_btns.append(b)
@@ -748,11 +763,11 @@ func _build_ui() -> void:
 	var spacer := Control.new()
 	spacer.custom_minimum_size = Vector2(0, 0)
 	mv.add_child(spacer)
-	var play_b := _btn("PLAY", mv, Color("c8202f"), 34)
+	var play_b := _btn("PLAY", mv, Color("f2561d"), 34)
 	play_b.custom_minimum_size = Vector2(520, 58)
 	play_b.pressed.connect(_start_game)
 	if not OS.has_feature("web"):
-		var quit_b := _btn("QUIT", mv, Color("3a3f4a"), 22)
+		var quit_b := _btn("QUIT", mv, Color("1c2a4a"), 22)
 		quit_b.custom_minimum_size = Vector2(520, 40)
 		quit_b.pressed.connect(func() -> void: get_tree().quit())
 
@@ -762,7 +777,7 @@ func _build_ui() -> void:
 
 	# ---- game over
 	over = ColorRect.new()
-	(over as ColorRect).color = Color(0.05, 0.035, 0.025, 0.78)
+	(over as ColorRect).color = Color(0.02, 0.035, 0.08, 0.8)
 	over.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	over.mouse_filter = Control.MOUSE_FILTER_STOP
 	over.visible = false
@@ -776,10 +791,10 @@ func _build_ui() -> void:
 	l_final = _lbl("", 76, Color.WHITE, ov, font_title)
 	var orow := _row(ov, 14)
 	orow.alignment = BoxContainer.ALIGNMENT_CENTER
-	var again := _btn("PLAY AGAIN", orow, Color("c8202f"), 28)
+	var again := _btn("PLAY AGAIN", orow, Color("f2561d"), 28)
 	again.custom_minimum_size = Vector2(280, 62)
 	again.pressed.connect(_start_game)
-	var to_menu := _btn("MENU", orow, Color("3a3f4a"), 28)
+	var to_menu := _btn("MENU", orow, Color("1c2a4a"), 28)
 	to_menu.custom_minimum_size = Vector2(200, 62)
 	to_menu.pressed.connect(_to_menu)
 
@@ -795,7 +810,7 @@ func _to_menu() -> void:
 
 func _overlay(ui: CanvasLayer) -> Control:
 	var c := ColorRect.new()
-	c.color = Color(0.06, 0.04, 0.03, 0.72)
+	c.color = Color(0.02, 0.035, 0.08, 0.75)
 	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	c.mouse_filter = Control.MOUSE_FILTER_STOP
 	ui.add_child(c)

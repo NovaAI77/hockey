@@ -47,10 +47,14 @@ static func build(parent: Node3D) -> Dictionary:
 	var surf_mat := StandardMaterial3D.new()
 	surf_mat.albedo_texture = load("res://art/rink.png")
 	surf_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	surf_mat.albedo_color = Color(0.8, 0.79, 0.76)   # tone the print down so the wear shows
-	surf_mat.roughness = 0.42
+	surf_mat.albedo_color = Color(0.84, 0.94, 1.0)
+	surf_mat.roughness = 0.1
 	surf_mat.metallic = 0.0
-	surf_mat.metallic_specular = 0.35
+	surf_mat.metallic_specular = 0.75
+	if OS.has_feature("web"):
+		# the web renderer lights the ice harder; tone it down so the lines keep their colour
+		surf_mat.albedo_color = Color(0.68, 0.78, 0.86)
+		surf_mat.metallic_specular = 0.5
 	var outline := rink_outline()
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -68,8 +72,8 @@ static func build(parent: Node3D) -> Dictionary:
 
 	# ---- slots (dark grooves) for every lane, both teams
 	var slot_mat := StandardMaterial3D.new()
-	slot_mat.albedo_color = Color("3a3d44")
-	slot_mat.roughness = 0.8
+	slot_mat.albedo_color = Color("1a2236")
+	slot_mat.roughness = 0.5
 	var lanes := []
 	for team in [1, -1]:
 		for ln in LANES:
@@ -88,16 +92,17 @@ static func build(parent: Node3D) -> Dictionary:
 	# ---- boards: white wall following the rounded outline, red top rail
 	var wall := _wall_mesh(rink_outline(), rink_outline(-0.018), BOARD_H)
 	var wall_mat := StandardMaterial3D.new()
-	wall_mat.albedo_color = Color("f4f4f1")
-	wall_mat.roughness = 0.35
+	wall_mat.albedo_color = Color("eef4fa")
+	wall_mat.roughness = 0.25
 	wall_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var wmi := MeshInstance3D.new()
 	wmi.mesh = wall
 	wmi.material_override = wall_mat
 	parent.add_child(wmi)
 	var rail_mat := StandardMaterial3D.new()
-	rail_mat.albedo_color = Color("c8202f")
-	rail_mat.roughness = 0.3
+	rail_mat.albedo_color = Color("121a30")
+	rail_mat.roughness = 0.25
+	rail_mat.metallic = 0.4
 	rail_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var rail := MeshInstance3D.new()
 	rail.mesh = _wall_mesh(rink_outline(-0.004), rink_outline(-0.024), 0.012)
@@ -107,21 +112,74 @@ static func build(parent: Node3D) -> Dictionary:
 	var kick := MeshInstance3D.new()
 	kick.mesh = _wall_mesh(rink_outline(0.001), rink_outline(-0.002), 0.012)
 	var kick_mat := StandardMaterial3D.new()
-	kick_mat.albedo_color = Color("f0b400")
+	kick_mat.albedo_color = Color("c8202f")
 	kick_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	kick.material_override = kick_mat
 	parent.add_child(kick)
 
+	# ---- neon: a cyan strip along the top of the rail, and glass above the boards
+	var neon := _neon(Color("2ee6ff"), 5.0)
+	var strip := MeshInstance3D.new()
+	strip.mesh = _wall_mesh(rink_outline(-0.003), rink_outline(-0.022), 0.005)
+	strip.material_override = neon
+	strip.position.y = BOARD_H + 0.012
+	strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(strip)
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.albedo_color = Color(0.7, 0.9, 1.0, 0.07)
+	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_mat.roughness = 0.03
+	glass_mat.metallic_specular = 1.0
+	glass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var glass := MeshInstance3D.new()
+	glass.mesh = _wall_mesh(rink_outline(-0.011), rink_outline(-0.012), 0.065)
+	glass.material_override = glass_mat
+	glass.position.y = BOARD_H + 0.016
+	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(glass)
+	var glass_top := MeshInstance3D.new()
+	glass_top.mesh = _wall_mesh(rink_outline(-0.0105), rink_outline(-0.0125), 0.002)
+	glass_top.material_override = _neon(Color("7ff3ff"), 2.5)
+	glass_top.position.y = BOARD_H + 0.081
+	glass_top.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(glass_top)
+	# glass seams: thin posts around the outline
+	var post_mat := StandardMaterial3D.new()
+	post_mat.albedo_color = Color(0.85, 0.95, 1.0, 0.35)
+	post_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	post_mat.roughness = 0.1
+	var ring := rink_outline(-0.0115, 10)
+	var acc := 0.0
+	for i in ring.size():
+		var a := ring[i]
+		var b := ring[(i + 1) % ring.size()]
+		acc += a.distance_to(b)
+		if acc >= 0.16:
+			acc = 0.0
+			var pst := U.mi(U.box(Vector3(0.003, 0.065, 0.003)), post_mat, parent, Vector3(b.x, BOARD_H + 0.0485, b.y))
+			pst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 	# ---- wooden cabinet the rink sits in
 	var wood := StandardMaterial3D.new()
-	wood.albedo_color = Color("3d2414")
-	wood.roughness = 0.45
+	wood.albedo_color = Color("101829")
+	wood.roughness = 0.2
+	wood.metallic = 0.5
 	wood.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var cab := U.mi(U.extrude(rink_outline(-0.09), 0.16), wood, parent, Vector3(0, -0.085, 0), Vector3(PI / 2, 0, 0))
 	cab.scale = Vector3(1, 1, 1)
-	var trim := StandardMaterial3D.new()
-	trim.albedo_color = Color("2b1a0f")
-	U.mi(U.extrude(rink_outline(-0.1), 0.02), trim, parent, Vector3(0, -0.165, 0), Vector3(PI / 2, 0, 0))
+	# underglow: a neon band round the bottom of the cabinet, and a softer one at its lip
+	var under := MeshInstance3D.new()
+	under.mesh = _wall_mesh(rink_outline(-0.1), rink_outline(-0.104), 0.012)
+	under.material_override = _neon(Color("2ee6ff"), 3.5)
+	under.position.y = -0.17
+	under.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(under)
+	var lip := MeshInstance3D.new()
+	lip.mesh = _wall_mesh(rink_outline(-0.088), rink_outline(-0.092), 0.005)
+	lip.material_override = _neon(Color("2ee6ff"), 2.0)
+	lip.position.y = -0.008
+	lip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(lip)
 
 	# ---- nets
 	var net_frame := StandardMaterial3D.new()
@@ -194,6 +252,16 @@ static func _wall_mesh(outer: PackedVector2Array, inner: PackedVector2Array, h: 
 			st.add_vertex(v)
 	var m := StandardMaterial3D.new()
 	return st.commit()
+
+
+static func _neon(c: Color, energy: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c * 0.4
+	m.emission_enabled = true
+	m.emission = c
+	m.emission_energy_multiplier = energy
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
 
 
 static func _net_texture() -> ImageTexture:
