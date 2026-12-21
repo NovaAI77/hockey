@@ -538,9 +538,10 @@ func _pose_shooter(stride_amt: float, wind: float) -> void:
 	# athletic stance: knees bent, chest over the puck, shoulders turned to the stick side
 	s_rig.shift("Hips", Vector3(ph * 0.05 * stride_amt, -0.16, 0) / s_scale)
 	s_rig.turn("Hips", Vector3(0, 1, 0), -0.12)
-	s_rig.turn("Spine02", Vector3(1, 0, 0), 0.42 - wind * 0.1)
+	s_rig.turn("Spine02", Vector3(1, 0, 0), 0.58 - wind * 0.1)
+	s_rig.turn("Spine02", Vector3(0, 0, 1), 0.1)
 	s_rig.turn("Spine02", Vector3(0, 1, 0), -0.22 - wind * 0.3 + swing * 0.55)
-	s_rig.turn("Head", Vector3(1, 0, 0), -0.38)
+	s_rig.turn("Head", Vector3(1, 0, 0), -0.5)
 	s_rig.turn("Head", Vector3(0, 1, 0), 0.3 + wind * 0.3)
 	for sd in [1.0, -1.0]:
 		var side: float = sd
@@ -568,7 +569,7 @@ func _pose_shooter(stride_amt: float, wind: float) -> void:
 	blade_local = Vector3(heel.x, 0.035, heel.z) + toe_h * 0.15
 	var reach_len := clampf((top - heel).length(), 1.05, 1.33)
 	var grip_top := heel + up * reach_len
-	var grip_low := heel + up * (reach_len - 0.5)
+	var grip_low := heel + up * (reach_len - 0.72)
 	s_rig.reach("LeftArm", "LeftForeArm", "LeftHand", _to_model(grip_top), Vector3(1, -1, -0.2))
 	s_rig.reach("RightArm", "RightForeArm", "RightHand", _to_model(grip_low), Vector3(-1, -1, -0.2))
 	s_rig.apply()
