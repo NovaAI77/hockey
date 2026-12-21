@@ -2,10 +2,7 @@
 
 Play in the browser: https://novaai77.github.io/hockey/
 
-**Desktop version** (better graphics: ice and tin reflections, soft shadows, glow): download from
-
-- Windows: https://novaai77.github.io/hockey/download/TinTableHockey-Windows.zip
-- Linux: https://novaai77.github.io/hockey/download/TinTableHockey-Linux.tar.gz
+**Desktop version** (better graphics: ice and tin reflections, soft shadows, glow), built from `table-project/`:
 
 
 - **Windows**: unzip `TinTableHockey-Windows.zip` and run `TinTableHockey.exe`. The first time, Windows may say
