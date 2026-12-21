@@ -1,21 +1,22 @@
-# Shootout — arcade hockey
+# Table Hockey
 
 Play: https://novaai77.github.io/hockey/
 
-Skate in, aim, wind up, shoot. Beat the goalie as many times as you can in 60 seconds.
-Every goal adds 2 seconds, streaks multiply your points, and the goalie gets sharper as you score.
+Classic rod hockey on a 3D table. You're red, defending the net nearest the camera. First to 5 wins.
 
-| Action | Mouse / keyboard | Touch |
+| Action | Mouse | Touch |
 |---|---|---|
-| Aim | move the mouse | drag |
-| Shoot | hold & release left click (longer = harder, less accurate) | hold & release |
-| Deke | Space / right-click | DEKE button |
+| Slide the player nearest the puck along his slot | move the mouse | drag |
+| Spin and shoot (longer hold = harder) | hold & release | hold & release |
+| Zoom | mouse wheel (or + / −) | pinch |
 
-Bonuses: TOP CHEESE (top corners), POST & IN, FIVE HOLE, DANGLE (goal after a deke).
+The player you control has a gold ring under him; control switches automatically to whoever is nearest the puck.
+Your goalie also tracks the puck on his own when you're controlling someone else.
 
 ## What's in here
-- **Repo root**: the web build exported from Godot (served by GitHub Pages).
-- **`godot-project/`**: the full Godot 4.5 project. Open `godot-project/project.godot` in Godot 4.5 to edit.
-  Characters are Meshy models in `godot-project/models/`, posed procedurally (`rig.gd`).
-  To re-export: Project → Export → Web (single-threaded, Compatibility renderer), output to the repo root.
-- **`runner/`**: the earlier Three.js side-scroller (https://novaai77.github.io/hockey/runner/).
+- **Repo root**: the web build of Table Hockey (served by GitHub Pages).
+- **`table-project/`**: the Godot 4.5 project. Figures are the Meshy models in `table-project/models/`.
+  `table.gd` builds the table, `figure.gd` sets up the figures (paint finish, team colours, collision footprint),
+  `main.gd` is the game (controls, puck physics, AI, scoring, zoom).
+- **`shootout/`** and **`shootout-project/`**: the earlier goalie shootout (https://novaai77.github.io/hockey/shootout/).
+- **`runner/`**: the first side-scroller (https://novaai77.github.io/hockey/runner/).
