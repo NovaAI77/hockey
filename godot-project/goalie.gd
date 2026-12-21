@@ -123,6 +123,8 @@ func _setup_model() -> void:
 		for c in (parts[k] as Node).get_children():
 			if c is GeometryInstance3D:
 				(c as GeometryInstance3D).visible = false
+	# the model's own gloves would poke out from under the trapper and blocker
+	rig.shrink = {"LeftHand": 0.05, "RightHand": 0.05}
 	g_glove = Gear.trapper()
 	g_blocker = Gear.blocker()
 	g_stick = Gear.goalie_stick()

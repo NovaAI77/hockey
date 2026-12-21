@@ -13,6 +13,7 @@ var local: Array = []
 var glob: Array = []
 var to_model := Transform3D()   # skeleton space -> model space
 var to_skel := Transform3D()
+var shrink := {}   # bone name -> scale (hide baked-in parts under gear)
 
 
 func setup(m: Node3D) -> bool:
@@ -139,3 +140,5 @@ func apply() -> void:
 		var lt: Transform3D = local[i]
 		sk.set_bone_pose_position(i, lt.origin)
 		sk.set_bone_pose_rotation(i, lt.basis.get_rotation_quaternion())
+		var bn := sk.get_bone_name(i)
+		sk.set_bone_pose_scale(i, Vector3.ONE * float(shrink[bn]) if shrink.has(bn) else Vector3.ONE)
