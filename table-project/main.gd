@@ -95,9 +95,15 @@ var auto_goalie := false
 var auto_goalie_cb: CheckBox
 var trig_down := {}
 const DEADZONE := 0.25
+const MENU_W := 600.0
+const MENU_H := 700.0
+const MENU_SCALE := 0.68
 var over: Control
 var l_final: Label
 var diff_btns: Array = []
+var play_btn: Button
+var again_btn: Button
+var start_btn: Button
 
 
 func _ready() -> void:
@@ -592,7 +598,7 @@ func _btn(text: String, parent: Node, col: Color = Color("c8202f"), size: int = 
 	b.add_theme_stylebox_override("hover", _style(col.lightened(0.15)))
 	b.add_theme_stylebox_override("pressed", _style(col.darkened(0.2)))
 	b.add_theme_stylebox_override("focus", _style(Color(0, 0, 0, 0), 12, 3, Color("ffd23f")))
-	b.focus_mode = Control.FOCUS_NONE
+	b.focus_mode = Control.FOCUS_ALL
 	b.pressed.connect(func(): play("click"))
 	parent.add_child(b)
 	return b
@@ -630,7 +636,14 @@ func _slider(parent: Node, label: String, value: float, cb: Callable) -> void:
 	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sl.add_theme_stylebox_override("slider", _style(Color("0f1a33"), 6, 1))
 	sl.add_theme_stylebox_override("grabber_area", _style(Color("2ec8ff"), 6, 1))
-	sl.add_theme_stylebox_override("grabber_area_highlight", _style(Color("6fe0ff"), 6, 1))
+	sl.add_theme_stylebox_override("grabber_area_highlight", _style(Color("ffd23f"), 6, 1))
+	var fsb := _style(Color(1, 0.82, 0.25, 0.12), 8, 3, Color("ffd23f"))
+	fsb.expand_margin_left = 6
+	fsb.expand_margin_right = 6
+	fsb.expand_margin_top = 4
+	fsb.expand_margin_bottom = 4
+	sl.add_theme_stylebox_override("focus", fsb)
+	sl.focus_mode = Control.FOCUS_ALL
 	sl.value_changed.connect(cb)
 	h.add_child(sl)
 
@@ -691,19 +704,25 @@ func _build_ui() -> void:
 	ui.add_child(menu)
 	var shade := ColorRect.new()
 	shade.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
-	shade.offset_right = 600
+	shade.offset_right = MENU_W * MENU_SCALE + 24
 	shade.color = Color(0.02, 0.035, 0.08, 0.84)
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	menu.add_child(shade)
 	var edge := ColorRect.new()
 	edge.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
-	edge.offset_left = 600
-	edge.offset_right = 604
+	edge.offset_left = MENU_W * MENU_SCALE + 24
+	edge.offset_right = MENU_W * MENU_SCALE + 27
 	edge.color = Color("2ee6ff")
 	menu.add_child(edge)
+	# the panel is laid out at full size, then scaled down and centred vertically
 	var mc := MarginContainer.new()
-	mc.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
-	mc.offset_right = 600
+	mc.anchor_top = 0.5
+	mc.anchor_bottom = 0.5
+	mc.offset_left = 12
+	mc.offset_right = 12 + MENU_W
+	mc.offset_top = -MENU_H * MENU_SCALE / 2.0
+	mc.offset_bottom = mc.offset_top + MENU_H
+	mc.scale = Vector2(MENU_SCALE, MENU_SCALE)
 	for side in ["left", "right"]:
 		mc.add_theme_constant_override("margin_" + side, 40)
 	mc.add_theme_constant_override("margin_top", 26)
@@ -746,7 +765,8 @@ func _build_ui() -> void:
 			sw.add_theme_stylebox_override("normal", _style(c, 18, 2))
 			sw.add_theme_stylebox_override("hover", _style(c.lightened(0.2), 18, 2, Color.WHITE))
 			sw.add_theme_stylebox_override("pressed", _style(c, 18, 2))
-			sw.focus_mode = Control.FOCUS_NONE
+			sw.focus_mode = Control.FOCUS_ALL
+			sw.add_theme_stylebox_override("focus", _style(Color(0, 0, 0, 0), 18, 3, Color("ffd23f")))
 			sw.tooltip_text = TEAMS[i][0]
 			sw.pressed.connect(_pick_team.bind(k, i))
 			tr.add_child(sw)
@@ -778,6 +798,7 @@ func _build_ui() -> void:
 	spacer.custom_minimum_size = Vector2(0, 0)
 	mv.add_child(spacer)
 	var play_b := _btn("PLAY", mv, Color("f2561d"), 34)
+	play_btn = play_b
 	play_b.custom_minimum_size = Vector2(520, 58)
 	play_b.pressed.connect(_show_controls)
 	if not OS.has_feature("web"):
@@ -808,6 +829,7 @@ func _build_ui() -> void:
 	var orow := _row(ov, 14)
 	orow.alignment = BoxContainer.ALIGNMENT_CENTER
 	var again := _btn("PLAY AGAIN", orow, Color("f2561d"), 28)
+	again_btn = again
 	again.custom_minimum_size = Vector2(280, 62)
 	again.pressed.connect(_start_game)
 	var to_menu := _btn("MENU", orow, Color("1c2a4a"), 28)
@@ -818,6 +840,8 @@ func _build_ui() -> void:
 func _to_menu() -> void:
 	over.visible = false
 	controls.visible = false
+	if _pad_used:
+		play_btn.call_deferred("grab_focus")
 	menu.visible = true
 	state = S.MENU
 	msg("", "")
@@ -889,7 +913,8 @@ func _show_controls() -> void:
 	auto_goalie_cb.add_theme_color_override("font_hover_pressed_color", Color("ffd23f"))
 	auto_goalie_cb.add_theme_icon_override("checked", _box_icon(true))
 	auto_goalie_cb.add_theme_icon_override("unchecked", _box_icon(false))
-	auto_goalie_cb.focus_mode = Control.FOCUS_NONE
+	auto_goalie_cb.focus_mode = Control.FOCUS_ALL
+	auto_goalie_cb.add_theme_stylebox_override("focus", _style(Color(0, 0, 0, 0), 8, 3, Color("ffd23f")))
 	auto_goalie_cb.toggled.connect(func(on: bool) -> void:
 		auto_goalie = on
 		play("click")
@@ -902,14 +927,17 @@ func _show_controls() -> void:
 	brow.alignment = BoxContainer.ALIGNMENT_CENTER
 	var back := _btn("BACK", brow, Color("1c2a4a"), 24)
 	back.custom_minimum_size = Vector2(170, 58)
-	back.pressed.connect(func() -> void: controls.visible = false; menu.visible = true)
+	back.pressed.connect(_controls_back)
 	var go := _btn("START", brow, Color("f2561d"), 32)
+	start_btn = go
 	go.custom_minimum_size = Vector2(300, 58)
 	go.pressed.connect(_start_game)
-	var hint := _lbl(("Press A to start  •  B for auto goalie" if pad else "Press Space or Enter to start  •  G for auto goalie"), 18, Color("7fb2e5"), controls_body)
+	var hint := _lbl(("START to play  •  Y for auto goalie  •  B to go back" if pad else "Press Space or Enter to start  •  G for auto goalie"), 18, Color("7fb2e5"), controls_body)
 	hint.label_settings.outline_size = 0
 	menu.visible = false
 	controls.visible = true
+	if pad or _pad_used:
+		start_btn.call_deferred("grab_focus")
 
 
 func _controls_card(parent: Node, title: String, rows: Array, lit: bool) -> void:
@@ -1148,21 +1176,54 @@ func _joy_axis(axis: JoyAxis) -> float:
 	return signf(best) * (absf(best) - DEADZONE) / (1.0 - DEADZONE)
 
 
-func _joy_button(e: InputEventJoypadButton) -> void:
+var _pad_used := false
+
+
+func _controls_back() -> void:
+	controls.visible = false
+	menu.visible = true
+	if _pad_used:
+		play_btn.call_deferred("grab_focus")
+
+
+# the button a controller lands on when a screen opens
+func _focus_default() -> void:
 	if controls.visible:
-		if e.pressed and e.button_index == JOY_BUTTON_A:
-			_start_game()
-		elif e.pressed and e.button_index == JOY_BUTTON_B:
-			auto_goalie_cb.button_pressed = not auto_goalie
-		elif e.pressed and e.button_index in [JOY_BUTTON_BACK, JOY_BUTTON_START]:
-			controls.visible = false
-			menu.visible = true
-		return
-	if state == S.MENU:
-		if e.pressed and e.button_index in [JOY_BUTTON_A, JOY_BUTTON_START]:
-			if over.visible:
+		start_btn.grab_focus()
+	elif over.visible:
+		again_btn.grab_focus()
+	elif menu.visible:
+		play_btn.grab_focus()
+
+
+func _ui_screen() -> bool:
+	return (controls != null and controls.visible) or (menu != null and menu.visible) or (over != null and over.visible)
+
+
+func _joy_button(e: InputEventJoypadButton) -> void:
+	_pad_used = true
+	if _ui_screen():
+		# with something highlighted, Godot's own navigation (d-pad / stick + A) already
+		# handled the press; we only see what it didn't use
+		if not e.pressed:
+			return
+		if get_viewport().gui_get_focus_owner() == null and e.button_index in [JOY_BUTTON_A, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT]:
+			_focus_default()
+			return
+		if controls.visible:
+			if e.button_index == JOY_BUTTON_START:
 				_start_game()
-			elif menu.visible:
+			elif e.button_index == JOY_BUTTON_Y:
+				auto_goalie_cb.button_pressed = not auto_goalie
+			elif e.button_index in [JOY_BUTTON_B, JOY_BUTTON_BACK]:
+				_controls_back()
+		elif over.visible:
+			if e.button_index == JOY_BUTTON_START:
+				_start_game()
+			elif e.button_index in [JOY_BUTTON_B, JOY_BUTTON_BACK]:
+				_to_menu()
+		elif menu.visible:
+			if e.button_index == JOY_BUTTON_START:
 				_show_controls()
 		return
 	if e.pressed and e.button_index == JOY_BUTTON_START:
@@ -1293,6 +1354,16 @@ func _end_intro() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	# moving the mouse hides the controller highlight; the stick brings it back
+	if event is InputEventMouseMotion and (event as InputEventMouseMotion).relative.length() > 2.0:
+		var fo := get_viewport().gui_get_focus_owner()
+		if fo:
+			fo.release_focus()
+	elif event is InputEventJoypadMotion and _ui_screen() and absf((event as InputEventJoypadMotion).axis_value) > 0.5 and get_viewport().gui_get_focus_owner() == null:
+		_pad_used = true
+		_focus_default()
+		get_viewport().set_input_as_handled()
+		return
 	# any key, click or controller button skips the intro
 	if intro_layer != null and event.is_pressed() and not event.is_echo() and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton or event is InputEventScreenTouch):
 		get_viewport().set_input_as_handled()
@@ -1954,6 +2025,8 @@ func _game_over() -> void:
 	_crowd(false)
 	over.visible = true
 	msg("", "")
+	if _pad_used:
+		again_btn.call_deferred("grab_focus")
 
 
 func _process(delta: float) -> void:
@@ -1982,7 +2055,7 @@ func _process(delta: float) -> void:
 		var a := Time.get_ticks_msec() / 1000.0 * 0.08
 		cam.position = Vector3(sin(a) * 1.7, 0.85, cos(a) * 1.7)
 		cam.look_at(Vector3(0, 0.0, 0))
-		cam.h_offset = -0.42
+		cam.h_offset = -0.25
 	else:
 		cam.h_offset = 0.0
 		cam.position = far_pos.lerp(near_pos, zoom)

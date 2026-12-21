@@ -35,10 +35,13 @@ Two modes, picked on the menu:
 | Pass, or poke-check without the puck | left click, Z or J | X or RB | PASS button |
 | Menu | Esc | Start | — |
 
+Menus work with a controller too: d-pad or left stick to move, A to press, B to go back, Start to play.
+On the web loading screen, A skips the intro and starts the game, and Y turns the intro sound on.
+
 Retro works with the same sticks and keys too: hold and release A (or the left mouse button) to spin.
 
 Pressing PLAY opens a controls page first. It shows the layout for whatever you're using and has an
-**Auto goalie** checkbox (G on the keyboard, B on a controller): tick it and the computer plays your goalie.
+**Auto goalie** checkbox (G on the keyboard, Y on a controller): tick it and the computer plays your goalie.
 Without the puck, your shot button spins whichever of your player and goalie is nearer the puck.
 
 Touch the puck and it sticks to your stick until an opponent poke-checks you (his spinning stick hits the puck or your stick).

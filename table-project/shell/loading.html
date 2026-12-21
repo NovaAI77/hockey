@@ -170,12 +170,42 @@ const engine = new Engine(GODOT_CONFIG);
 		const p = v.play(); if (p && p.catch) p.catch(() => {});
 		snd.addEventListener('click', () => {
 			v.muted = !v.muted;
-			snd.textContent = v.muted ? 'SOUND ON' : 'SOUND OFF';
+			snd.textContent = (v.muted ? 'SOUND ON' : 'SOUND OFF') + (snd.dataset.pad ? ' (Y)' : '');
 			if (v.ended || v.currentTime > v.duration - 0.2) { v.currentTime = 0; v.play(); }
 		});
 		const toEnd = () => { if (isFinite(v.duration)) { v.pause(); v.currentTime = Math.max(0, v.duration - 0.05); } skip.style.display = 'none'; };
 		skip.addEventListener('click', toEnd);
 		v.addEventListener('ended', () => { skip.style.display = 'none'; });
+	})();
+	// controller on the loading screen: A (or Start) plays once loaded, A/B skips the intro, Y toggles sound
+	(() => {
+		const prev = {};
+		const relabel = () => {
+			const go = document.getElementById('go'); if (go) go.textContent = 'PRESS A TO PLAY';
+			const sk = document.getElementById('skip'); if (sk) sk.textContent = 'SKIP (B)';
+			const sn = document.getElementById('snd'); if (sn && !sn.dataset.pad) { sn.dataset.pad = 1; sn.textContent += ' (Y)'; }
+		};
+		window.addEventListener('gamepadconnected', relabel);
+		const poll = () => {
+			const loader = document.getElementById('loader');
+			if (!loader || loader.classList.contains('gone')) return;
+			const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+			for (const gp of pads) {
+				if (!gp) continue;
+				const down = (i) => !!(gp.buttons[i] && gp.buttons[i].pressed);
+				const hit = (i) => down(i) && !prev[gp.index + '_' + i];
+				const go = document.getElementById('go');
+				const ready = go && go.style.display === 'inline-block';
+				const skip = document.getElementById('skip');
+				const snd = document.getElementById('snd');
+				if ((hit(0) || hit(9)) && ready) { go.click(); }
+				else if ((hit(0) || hit(1)) && skip && skip.style.display !== 'none') { skip.click(); }
+				if (hit(3) && snd) { snd.click(); }
+				for (let i = 0; i < gp.buttons.length; i++) prev[gp.index + '_' + i] = down(i);
+			}
+			requestAnimationFrame(poll);
+		};
+		requestAnimationFrame(poll);
 	})();
 	const tips = [
 		'SUPER: Z or J passes, X or K shoots.',
