@@ -535,10 +535,13 @@ func _to_model(p: Vector3) -> Vector3:
 func _pose_shooter(stride_amt: float, wind: float) -> void:
 	var ph := sin(stride)
 	s_rig.begin()
-	s_rig.shift("Hips", Vector3(ph * 0.05 * stride_amt, -0.12, 0) / s_scale)
-	s_rig.turn("Spine02", Vector3(1, 0, 0), 0.38 - wind * 0.15)
-	s_rig.turn("Spine02", Vector3(0, 1, 0), -wind * 0.5 + swing * 0.4)
-	s_rig.turn("Head", Vector3(1, 0, 0), -0.3)
+	# athletic stance: knees bent, chest over the puck, shoulders turned to the stick side
+	s_rig.shift("Hips", Vector3(ph * 0.05 * stride_amt, -0.16, 0) / s_scale)
+	s_rig.turn("Hips", Vector3(0, 1, 0), -0.12)
+	s_rig.turn("Spine02", Vector3(1, 0, 0), 0.42 - wind * 0.1)
+	s_rig.turn("Spine02", Vector3(0, 1, 0), -0.22 - wind * 0.3 + swing * 0.55)
+	s_rig.turn("Head", Vector3(1, 0, 0), -0.38)
+	s_rig.turn("Head", Vector3(0, 1, 0), 0.3 + wind * 0.3)
 	for sd in [1.0, -1.0]:
 		var side: float = sd
 		var L := "Left" if side > 0 else "Right"
@@ -550,17 +553,22 @@ func _pose_shooter(stride_amt: float, wind: float) -> void:
 		s_rig.aim(L + "Foot", L + "ToeBase", Vector3(side * 0.3 * push, -0.2, 1.0).normalized())
 	# stick: heel carries the puck, winds up behind, swings through on release
 	var dangle := sin(stride * 0.5) * 0.08
-	var rest := Vector3(0.32 + dangle, 0.035, -0.85)
-	var heel := rest.lerp(Vector3(0.75, 0.75, 0.35), wind)
-	heel = heel.lerp(Vector3(0.0, 0.7, -1.45), swing)
-	var top := Vector3(-0.05, 1.05, -0.2).lerp(Vector3(0.2, 1.3, -0.1), wind).lerp(Vector3(-0.1, 1.15, -0.55), swing)
-	var toe := Vector3(-0.35, 0.0, -1.0).lerp(Vector3(0.3, 0.6, -1.0), maxf(wind, swing))
+	# Right-hand shot: blade on the ice out to the right side, top (left) hand at the
+	# left hip, bottom (right) hand halfway down the shaft.
+	var rest := Vector3(0.7 + dangle, 0.035, -0.62 - absf(dangle) * 0.5)
+	# wrist shot: draw the puck back beside the back foot, then sweep and snap through
+	var heel := rest.lerp(Vector3(0.8, 0.035, 0.2), wind)
+	heel = heel.lerp(Vector3(0.05, 0.55, -1.25), swing)
+	var top := Vector3(-0.16, 0.8, -0.12).lerp(Vector3(0.02, 0.88, -0.38), wind).lerp(Vector3(-0.35, 1.0, -0.5), swing)
+	var toe := Vector3(-0.15, 0.0, -1.0).lerp(Vector3(-0.05, 0.0, -1.0), wind).lerp(Vector3(-0.3, 0.5, -1.0), swing)
 	var up := (top - heel).normalized()
 	var sb := Gear.stick_basis(up, toe)
 	s_stick.transform = Transform3D(sb, heel)
-	blade_local = rest + Vector3(-0.35, 0, -1.0).normalized() * 0.16
-	var grip_top := heel + up * 1.33
-	var grip_low := heel + up * 0.85
+	var toe_h := Vector3(toe.x, 0, toe.z).normalized()
+	blade_local = Vector3(heel.x, 0.035, heel.z) + toe_h * 0.15
+	var reach_len := clampf((top - heel).length(), 1.05, 1.33)
+	var grip_top := heel + up * reach_len
+	var grip_low := heel + up * (reach_len - 0.5)
 	s_rig.reach("LeftArm", "LeftForeArm", "LeftHand", _to_model(grip_top), Vector3(1, -1, -0.2))
 	s_rig.reach("RightArm", "RightForeArm", "RightHand", _to_model(grip_low), Vector3(-1, -1, -0.2))
 	s_rig.apply()
@@ -1295,6 +1303,21 @@ func _closeup_cam() -> void:
 			px = 0.0
 			cam.position = player.position + Vector3(-2.6, 1.2, -0.6)
 			cam.look_at(player.position + Vector3(0, 0.7, -0.4))
+		5: # shooter from the in-game camera, carrying the puck
+			pz = 6.0
+			px = 0.0
+			cam.position = player.position + Vector3(0.9, 2.3, 4.0)
+			cam.look_at(player.position + Vector3(0, 0.6, -1.0))
+		6: # shooter front three-quarter
+			pz = 6.0
+			px = 0.0
+			cam.position = player.position + Vector3(1.8, 1.4, -2.6)
+			cam.look_at(player.position + Vector3(0.2, 0.7, 0))
+		7: # shooter from straight above-behind
+			pz = 6.0
+			px = 0.0
+			cam.position = player.position + Vector3(0.0, 3.5, 1.5)
+			cam.look_at(player.position + Vector3(0.2, 0.0, -0.6))
 		4: # shooter winding up, from behind
 			pz = 6.0
 			px = 0.0
