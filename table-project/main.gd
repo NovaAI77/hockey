@@ -22,8 +22,18 @@ const SKATER_H := 0.16
 const GOALIE_H := 0.15
 
 enum S { MENU, FACEOFF, PLAY, GOAL, OVER }
+enum M { RETRO, SUPER }
 
 var state := S.MENU
+var mode := M.SUPER
+var carrier = null          # Super: figure holding the puck
+var pass_info := {}         # Super: pass in flight {to, cut, team, t}
+var mouse_seen := 0.0
+var last_mouse := Vector2.ZERO
+var mode_btns: Array = []
+var pass_btn: Button
+var shoot_btn: Button
+var l_mode: Label
 var figs: Array = []
 var puck_node: Node3D
 var puck_p := Vector2.ZERO
@@ -61,6 +71,13 @@ var n_touch := 0
 var shot_time := -9.0
 var n_saves := 0
 var n_blocks := 0
+var n_passes := 0
+var shot_lift := false
+var shot_clock := 9.0
+var sim_time := 0.0
+var sim_clock := 0.0
+var n_goals_red := 0
+var n_cuts := 0
 
 # UI
 var l_score: Label
@@ -84,8 +101,13 @@ func _ready() -> void:
 	_build_ui()
 	var q = JavaScriptBridge.eval("window.location.search", true) if OS.has_feature("web") else ""
 	var qs := str(q)
+	for arg in OS.get_cmdline_user_args():
+		qs += "&" + arg.trim_prefix("--")
+	sim_time = float(qs.get_slice("simtime=", 1).get_slice("&", 0)) if qs.find("simtime=") >= 0 else 0.0
 	demo = qs.find("demo") >= 0
 	debug_shapes = qs.find("debug") >= 0
+	if qs.find("retro") >= 0:
+		_set_mode(M.RETRO)
 	if qs.find("zoom=") >= 0:
 		zoom_target = float(qs.get_slice("zoom=", 1).get_slice("&", 0))
 	if qs.find("view=") >= 0:
@@ -283,13 +305,39 @@ func _build_ui() -> void:
 	l_hint.offset_top = -40
 	l_hint.offset_bottom = -10
 
+	pass_btn = _btn("PASS", hud, Color("2350b8"))
+	pass_btn.custom_minimum_size = Vector2(140, 70)
+	pass_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	pass_btn.offset_left = -320
+	pass_btn.offset_right = -175
+	pass_btn.offset_top = -130
+	pass_btn.offset_bottom = -55
+	pass_btn.pressed.connect(func(): _human_pass())
+	shoot_btn = _btn("SHOOT", hud)
+	shoot_btn.custom_minimum_size = Vector2(140, 70)
+	shoot_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	shoot_btn.offset_left = -165
+	shoot_btn.offset_right = -20
+	shoot_btn.offset_top = -130
+	shoot_btn.offset_bottom = -55
+	shoot_btn.pressed.connect(func(): _human_shoot())
+
 	menu = _overlay(ui)
 	var mv := _box(menu)
 	var title := _lbl("TABLE HOCKEY", 110, Color.WHITE, mv)
 	title.label_settings.outline_color = Color("c8202f")
 	title.label_settings.outline_size = 26
 	_lbl("You're red. First to %d wins." % WIN_SCORE, 30, Color("ffd23f"), mv)
-	_lbl("Move the mouse (or your finger) to slide the player nearest the puck along his slot.\nHold and release to spin him and fire. Longer hold = harder shot.  Wheel or pinch to zoom.", 22, Color.WHITE, mv)
+	var mrow := HBoxContainer.new()
+	mrow.alignment = BoxContainer.ALIGNMENT_CENTER
+	mrow.add_theme_constant_override("separation", 12)
+	mv.add_child(mrow)
+	for i in 2:
+		var b := _btn(["RETRO", "SUPER"][i], mrow, Color("8a5a2b") if i == 0 else Color("2350b8"))
+		b.custom_minimum_size = Vector2(200, 60)
+		b.pressed.connect(_set_mode.bind(i))
+		mode_btns.append(b)
+	l_mode = _lbl("", 22, Color.WHITE, mv)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 12)
@@ -301,6 +349,7 @@ func _build_ui() -> void:
 		b.pressed.connect(_set_difficulty.bind(i))
 		diff_btns.append(b)
 	_set_difficulty(1)
+	_set_mode(M.SUPER)
 	var play_b := _btn("PLAY", mv)
 	play_b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	play_b.pressed.connect(_start_game)
@@ -348,6 +397,18 @@ func _set_difficulty(i: int) -> void:
 		b.modulate = Color(1, 1, 1, 1) if k == i else Color(1, 1, 1, 0.5)
 
 
+func _set_mode(i: int) -> void:
+	mode = i
+	for k in mode_btns.size():
+		(mode_btns[k] as Button).modulate = Color(1, 1, 1, 1) if k == i else Color(1, 1, 1, 0.45)
+	if l_mode:
+		l_mode.text = ("RETRO: just like the old table. Slide with the mouse or your finger, hold and release to spin.\nWhere the puck goes is all physics, so timing and angles are everything." if i == M.RETRO
+			else "SUPER: W/S, arrows or the mouse to move.  Z / J / left-click = PASS   X / K / right-click = SHOOT.\nPasses find the best open teammate and can be picked off now and then. The computer passes too.")
+	if l_hint:
+		l_hint.text = ("Move to slide  •  hold & release to spin  •  wheel / pinch to zoom" if i == M.RETRO
+			else "W/S or mouse to move  •  Z / left-click pass  •  X / right-click shoot  •  wheel / pinch to zoom")
+
+
 func msg(text: String, sub: String = "", col: Color = Color("ffd23f")) -> void:
 	l_msg.text = text
 	l_sub.text = sub
@@ -376,6 +437,8 @@ func _faceoff() -> void:
 	puck_v = Vector2.ZERO
 	active = null
 	holding = false
+	carrier = null
+	pass_info = {}
 	msg("FACEOFF", "")
 	_place_figures()
 
@@ -414,7 +477,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			zoom_target = clampf(zoom_target + 0.15, 0.0, 1.0)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
 			zoom_target = clampf(zoom_target - 0.15, 0.0, 1.0)
-		elif mb.button_index == MOUSE_BUTTON_LEFT and touches.size() < 2:
+		elif mode == M.SUPER and mb.pressed and mb.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+			# a finger on the screen moves; only real mouse clicks pass / shoot
+			if mb.device != InputEvent.DEVICE_ID_EMULATION:
+				if mb.button_index == MOUSE_BUTTON_LEFT:
+					_human_pass()
+				else:
+					_human_shoot()
+		elif mode == M.RETRO and mb.button_index == MOUSE_BUTTON_LEFT and touches.size() < 2:
 			if mb.pressed:
 				holding = true
 				hold_t = 0.0
@@ -453,6 +523,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_SPACE:
 				if state == S.MENU:
 					_start_game()
+			KEY_Z, KEY_J:
+				_human_pass()
+			KEY_X, KEY_K:
+				_human_shoot()
 
 
 func _mouse_on_table() -> Vector2:
@@ -513,7 +587,155 @@ func _shoot_active() -> void:
 	_start_spin(active, 0.35 + p * 0.65)
 
 
+func _hold_point(f: Dictionary) -> Vector2:
+	var bw := _blade_world(f)
+	var out := (bw - (f["pos"] as Vector2))
+	return bw + out.normalized() * 0.01 if out.length() > 0.001 else bw
+
+
+func _capture(f: Dictionary) -> void:
+	carrier = f
+	pass_info = {}
+	f["hold"] = 0.0
+	puck_v = Vector2.ZERO
+	if int(f["team"]) == 1 and not demo:
+		active = f
+	play("clack", 0.8, -4.0)
+
+
+func _release(f: Dictionary) -> void:
+	carrier = null
+	f["cool_cap"] = 0.3
+	puck_p = _hold_point(f)
+
+
+func _attack_goal(team: int) -> Vector2:
+	return Vector2(0, -Table.GOAL_Z * team)
+
+
+## Best open teammate for a pass, with an interception roll. Returns {} if none.
+func _pick_pass(f: Dictionary) -> Dictionary:
+	var team: int = f["team"]
+	var fp := _hold_point(f)
+	var best := {}
+	var best_score := -INF
+	for g in figs:
+		if g == f or int(g["team"]) != team:
+			continue
+		var gp := _blade_world(g)
+		var dist := fp.distance_to(gp)
+		if dist < 0.14 or dist > 1.4:
+			continue
+		var fwd := -(gp.y - fp.y) * team
+		var block := INF
+		var blocker = null
+		for o in figs:
+			if int(o["team"]) == team:
+				continue
+			for q in [_blade_world(o), o["pos"]]:
+				var d := _seg_dist(q, fp, gp)
+				if d < block:
+					block = d
+					blocker = o
+		var sc := fwd * 1.6 - dist * 0.25 + (0.0 if block > 0.06 else -0.9)
+		if g["kind"] == "goalie":
+			sc -= 1.5
+		if sc > best_score:
+			best_score = sc
+			best = {"to": g, "block": block, "blocker": blocker}
+	return best
+
+
+static func _seg_dist(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab := b - a
+	var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-8), 0.0, 1.0)
+	return (a + ab * t).distance_to(p)
+
+
+func _do_pass(f: Dictionary) -> bool:
+	var pk := _pick_pass(f)
+	if pk.is_empty():
+		return false
+	var to: Dictionary = pk["to"]
+	var block: float = pk["block"]
+	var chance := 0.02 if block > 0.1 else (0.06 if block > 0.06 else 0.16)
+	var cut = pk["blocker"] if randf() < chance else null
+	_release(f)
+	var target := _blade_world(to)
+	puck_v = (target - puck_p).normalized() * 2.4
+	pass_info = {"to": to, "cut": cut, "team": f["team"], "t": 0.0}
+	n_passes += 1
+	if cut != null:
+		n_cuts += 1
+	f["rot"] = -0.7   # flick of the wrists
+	play("clack", 1.3)
+	if int(f["team"]) == 1 and not demo:
+		active = to
+	return true
+
+
+func _do_shot(f: Dictionary) -> void:
+	var team: int = f["team"]
+	var gx := 0.0
+	for g in figs:
+		if g["kind"] == "goalie" and int(g["team"]) != team:
+			gx = (g["pos"] as Vector2).x
+	var side := -signf(gx) if absf(gx) > 0.02 else (1.0 if randf() < 0.5 else -1.0)
+	var miss: float = [0.05, 0.035, 0.02][difficulty] if team == -1 else 0.025
+	var target := _attack_goal(team) + Vector2(side * (Table.NET_W / 2 - 0.035) + randf_range(-miss, miss), 0)
+	_release(f)
+	puck_v = (target - puck_p).normalized() * randf_range(2.9, 3.4)
+	_start_spin(f, 0.9)
+	f["fired"] = true
+	play("shot", 1.2)
+	n_shots += 1
+	shot_time = Time.get_ticks_msec() / 1000.0
+	last_touch = team
+	shot_lift = randf() < 0.6   # most shots get up and over the sticks in the way
+	shot_clock = 0.0
+
+
+func _human_pass() -> void:
+	if mode != M.SUPER or state != S.PLAY:
+		return
+	if carrier != null and int(carrier["team"]) == 1:
+		_do_pass(carrier)
+
+
+func _human_shoot() -> void:
+	if mode != M.SUPER or state != S.PLAY:
+		return
+	if carrier != null and int(carrier["team"]) == 1:
+		_do_shot(carrier)
+	elif active != null:
+		_start_spin(active, 0.7)   # no puck: spin to knock it off their stick
+
+
+func _super_carrier_ai(f: Dictionary, dt: float) -> void:
+	# carry it up the ice a little, then pass or shoot
+	f["hold"] = float(f.get("hold", 0.0)) + dt
+	var team: int = f["team"]
+	var a: Vector2 = f["a"]
+	var b: Vector2 = f["b"]
+	var up_t := 0.0 if (a.y - b.y) * team < 0 else 1.0
+	_move_toward_t(f, up_t, 0.5, dt)
+	var delay: float = [0.9, 0.6, 0.4][difficulty] if team == -1 else 0.5
+	if float(f["hold"]) < delay:
+		return
+	var fp := _hold_point(f)
+	var dgoal := fp.distance_to(_attack_goal(team))
+	if dgoal < 0.95 and absf(fp.x) < 0.42:
+		_do_shot(f)
+	elif not _do_pass(f):
+		_do_shot(f)
+
+
 func _choose_active() -> void:
+	if mode == M.SUPER and carrier != null and int(carrier["team"]) == 1:
+		active = carrier
+		return
+	if mode == M.SUPER and not pass_info.is_empty() and int(pass_info["team"]) == 1:
+		return
 	if holding and active != null:
 		return
 	if active != null and float(active["spin_left"]) > 0.0:
@@ -552,12 +774,30 @@ func _ai(f: Dictionary, dt: float, human_side: bool) -> void:
 	var lead := puck_p + puck_v * (0.12 if lvl > 0 else 0.0)
 	var blade_off := _blade_world(f) - (f["pos"] as Vector2)
 	var want := _lane_t(f, lead - blade_off * 0.8)
+	var reach0 := 0.0
+	for bx in f["boxes"]:
+		if bx["blade"]:
+			reach0 = maxf(reach0, (bx["c"] as Vector2).length())
+	# sticks always spin the same way, so the puck leaves along the tangent: put the
+	# puck where that tangent points at the net
+	var dgoal := (_attack_goal(int(f["team"])) - lead).normalized()
+	var want_off := Vector2(-dgoal.y, dgoal.x) * reach0
+	if mode == M.RETRO and f["kind"] != "goalie":
+		want = _lane_t(f, lead - want_off)
 	if f["kind"] == "goalie":
 		# goalies read the play with a lag, so quick shots to the corners can beat them
 		var rates := [2.5, 4.0, 6.5]
 		f["track"] = lerpf(float(f.get("track", 0.0)), puck_p.x * 0.8, 1.0 - exp(-dt * rates[lvl]))
+		var gspeed: float = [0.55, 0.75, 1.0][lvl]
+		var gz := (f["pos"] as Vector2).y
+		# a shot coming in: read where it crosses the crease and slide across
+		if shot_clock > [0.16, 0.11, 0.07][lvl] and shot_clock < 0.7 and last_touch != int(f["team"]) and absf(puck_v.y) > 0.5 and signf(puck_v.y) == signf(gz):
+			var tt := (gz - puck_p.y) / puck_v.y
+			if tt > 0.0:
+				f["track"] = puck_p.x + puck_v.x * tt
+				gspeed = [0.9, 1.1, 1.35][lvl]
 		want = _lane_t(f, Vector2(f["track"], 0))
-		_move_toward_t(f, want, [0.55, 0.75, 1.0][lvl], dt)
+		_move_toward_t(f, want, gspeed, dt)
 	else:
 		_move_toward_t(f, want, speeds[lvl], dt)
 	# shoot once the puck has been inside the stick's sweep for the reaction time
@@ -566,6 +806,13 @@ func _ai(f: Dictionary, dt: float, human_side: bool) -> void:
 		if bx["blade"]:
 			reach = maxf(reach, (bx["c"] as Vector2).length() + (bx["half"] as Vector2).x)
 	var dist := (f["pos"] as Vector2).distance_to(puck_p)
+	var lined_up := ((puck_p - (f["pos"] as Vector2)) - want_off).length() < 0.07
+	if dist < reach + PUCK_R:
+		f["wait"] = float(f.get("wait", 0.0)) + dt
+	else:
+		f["wait"] = 0.0
+	if mode == M.RETRO and f["kind"] != "goalie" and not lined_up and float(f["wait"]) < 0.8:
+		dist = INF   # hold on a moment for a better angle
 	if dist < reach + PUCK_R and state == S.PLAY and float(f["spin_left"]) <= 0.0 and float(f["cool"]) <= 0.0:
 		f["think"] = float(f["think"]) + dt * 2.0
 		if float(f["think"]) >= reacts[lvl]:
@@ -577,6 +824,11 @@ func _ai(f: Dictionary, dt: float, human_side: bool) -> void:
 
 func _update_figures(dt: float) -> void:
 	if state == S.PLAY:
+		var mp := get_viewport().get_mouse_position()
+		if mp.distance_to(last_mouse) > 2.0:
+			mouse_seen = 0.8
+			last_mouse = mp
+		mouse_seen = maxf(0.0, mouse_seen - dt)
 		mouse_pt = _mouse_on_table()
 		if not demo:
 			_choose_active()
@@ -586,7 +838,15 @@ func _update_figures(dt: float) -> void:
 		var old: Vector2 = f["pos"]
 		var team: int = f["team"]
 		f["cool"] = maxf(0.0, float(f["cool"]) - dt)
-		if state == S.PLAY:
+		f["cool_cap"] = maxf(0.0, float(f.get("cool_cap", 0.0)) - dt)
+		var super_mode := mode == M.SUPER
+		if state == S.PLAY and super_mode and carrier == f and (team == -1 or demo):
+			_super_carrier_ai(f, dt)
+		elif state == S.PLAY and super_mode and not pass_info.is_empty() and pass_info["to"] == f:
+			pass   # receiver waits for the pass
+		elif state == S.PLAY and super_mode and team == 1 and f == active and not demo:
+			_super_human_move(f, dt)
+		elif state == S.PLAY:
 			if team == -1 or demo:
 				_ai(f, dt, team == 1)
 			elif f == active:
@@ -613,6 +873,29 @@ func _update_figures(dt: float) -> void:
 	_place_figures()
 
 
+func _super_human_move(f: Dictionary, dt: float) -> void:
+	var up := Input.is_action_pressed("ui_up") or Input.is_key_pressed(KEY_W)
+	var down := Input.is_action_pressed("ui_down") or Input.is_key_pressed(KEY_S)
+	var left := Input.is_action_pressed("ui_left") or Input.is_key_pressed(KEY_A)
+	var right := Input.is_action_pressed("ui_right") or Input.is_key_pressed(KEY_D)
+	var a: Vector2 = f["a"]
+	var b: Vector2 = f["b"]
+	var length := a.distance_to(b)
+	var dir := 0.0
+	if f["kind"] == "goalie":
+		dir = (1.0 if right else 0.0) - (1.0 if left else 0.0)
+		dir *= signf(b.x - a.x)
+	else:
+		# up the screen = toward the far end (-z)
+		dir = (1.0 if up else 0.0) - (1.0 if down else 0.0)
+		dir *= signf(a.y - b.y)
+	if dir != 0.0:
+		f["t"] = clampf(float(f["t"]) + dir * SLIDE_SPEED * 0.8 * dt / maxf(length, 0.01), 0.0, 1.0)
+	elif mouse_seen > 0.0 or touches.size() > 0:
+		var off := _blade_world(f) - (f["pos"] as Vector2)
+		_move_toward_t(f, _lane_t(f, mouse_pt - off * 0.6), SLIDE_SPEED, dt)
+
+
 func _place_figures() -> void:
 	for f in figs:
 		var n: Node3D = f["node"]
@@ -625,6 +908,25 @@ func _place_figures() -> void:
 # ---------------------------------------------------------- puck physics ----
 
 func _physics_step(dt: float) -> void:
+	if carrier != null:
+		puck_p = _hold_point(carrier)
+		puck_v = carrier["vel"]
+		# an opponent's spinning stick knocks it loose
+		for o in figs:
+			if int(o["team"]) != int(carrier["team"]) and float(o["spin_left"]) > 0.0 and _blade_world(o).distance_to(puck_p) < 0.045:
+				var c = carrier
+				_release(c)
+				c["cool_cap"] = 0.5
+				var a := randf() * TAU
+				puck_v = Vector2(cos(a), sin(a)) * 1.2
+				play("clack", 1.1)
+				break
+		return
+	shot_clock += dt
+	if not pass_info.is_empty():
+		pass_info["t"] = float(pass_info["t"]) + dt
+		if float(pass_info["t"]) > 1.3:
+			pass_info = {}
 	puck_v *= exp(-FRICTION * dt)
 	if puck_v.length() > MAX_SPEED:
 		puck_v = puck_v.normalized() * MAX_SPEED
@@ -701,6 +1003,22 @@ func _collide_figure(f: Dictionary) -> void:
 	var fp: Vector2 = f["pos"]
 	if fp.distance_to(puck_p) > 0.16:
 		return
+	if mode == M.SUPER and state == S.PLAY and shot_clock < 0.8 and puck_v.length() > 1.5:
+		if int(f["team"]) == last_touch:
+			return   # a shot slides past the shooter's own teammates
+		if shot_lift and f["kind"] != "goalie":
+			return   # ...and usually gets up over the defenders' sticks
+	if mode == M.SUPER and state == S.PLAY:
+		var in_pass := not pass_info.is_empty()
+		if in_pass and f != pass_info["to"] and f != pass_info["cut"]:
+			return   # a clean pass slides past everyone else
+		if float(f.get("cool_cap", 0.0)) <= 0.0 and _blade_world(f).distance_to(puck_p) < PUCK_R + 0.03:
+			if (in_pass) or puck_v.length() < 2.2 or randf() < 0.3:
+				if in_pass and f == pass_info["cut"]:
+					msg("", "Picked off!", Color.WHITE)
+					get_tree().create_timer(0.9).timeout.connect(func(): if state == S.PLAY: msg("", ""))
+				_capture(f)
+				return
 	var yaw := _yaw(f)
 	var omega: float = f.get("omega_now", 0.0)
 	for b in f["boxes"]:
@@ -750,30 +1068,17 @@ func _collide_figure(f: Dictionary) -> void:
 			if hit_cool <= 0.0:
 				play("clack", randf_range(0.9, 1.2), linear_to_db(clampf(-vn / 2.0, 0.25, 1.0)))
 				hit_cool = 0.05
-		# a real shot: blade swinging through the puck sends it at the net
-		if b["blade"] and float(f["spin_left"]) > 0.0 and omega > 8.0 and not f.get("fired", false):
-			f["fired"] = true
-			var team: int = f["team"]
-			# pick the corner the goalie isn't covering
-			var gx := 0.0
-			for g in figs:
-				if g["kind"] == "goalie" and int(g["team"]) != team:
-					gx = (g["pos"] as Vector2).x
-			var side := -signf(gx) if absf(gx) > 0.02 else (1.0 if randf() < 0.5 else -1.0)
-			var target := Vector2(side * (Table.NET_W / 2 - 0.035) + randf_range(-0.03, 0.03), -Table.GOAL_Z * team)
-			var dir := (target - puck_p).normalized()
-			var speed := lerpf(1.6, 3.3, float(f["power"]))
-			var phys := puck_v.normalized() if puck_v.length() > 0.01 else dir
-			puck_v = (dir * 0.93 + phys * 0.07).normalized() * speed
-			f["spin_left"] = minf(float(f["spin_left"]), 1.2)   # follow through
-			play("shot", 1.0 + float(f["power"]) * 0.3)
-			n_shots += 1
-			shot_time = Time.get_ticks_msec() / 1000.0
 
 
 # ------------------------------------------------------------------- loop ----
 
 func _physics_process(delta: float) -> void:
+	if sim_time > 0.0:
+		sim_clock += delta
+		if sim_clock >= sim_time:
+			print("SIM mode=%d red=%d blue=%d shots=%d passes=%d cuts=%d spins=%d saves=%d blocks=%d nudges=%d inside=%s" % [mode, score[0], score[1], n_shots, n_passes, n_cuts, n_spins, n_saves, n_blocks, n_nudges, str(absf(puck_p.x) < Table.W / 2 + 0.01 and absf(puck_p.y) < Table.L / 2 + 0.01)])
+			get_tree().quit()
+			return
 	hit_cool = maxf(0.0, hit_cool - delta)
 	board_cool = maxf(0.0, board_cool - delta)
 	state_t += delta
@@ -864,9 +1169,11 @@ func _process(delta: float) -> void:
 		lamp_goal.light_energy = 0.0
 	l_score.text = "RED  %d   –   %d  BLUE" % [score[0], score[1]] if state != S.MENU else ""
 	l_hint.visible = state == S.PLAY or state == S.FACEOFF
+	pass_btn.visible = mode == M.SUPER and (state == S.PLAY or state == S.FACEOFF)
+	shoot_btn.visible = pass_btn.visible
 	if demo and OS.has_feature("web"):
 		var inside := absf(puck_p.x) < Table.W / 2 + 0.01 and absf(puck_p.y) < Table.L / 2 + 0.01
-		JavaScriptBridge.eval("window.__th={state:%d,red:%d,blue:%d,px:%.3f,pz:%.3f,speed:%.2f,inside:%s,shots:%d,nudges:%d,spins:%d,touch:%d,saves:%d,blocks:%d}" % [state, score[0], score[1], puck_p.x, puck_p.y, puck_v.length(), str(inside), n_shots, n_nudges, n_spins, n_touch, n_saves, n_blocks])
+		JavaScriptBridge.eval("window.__th={state:%d,red:%d,blue:%d,px:%.3f,pz:%.3f,speed:%.2f,inside:%s,shots:%d,nudges:%d,spins:%d,touch:%d,saves:%d,blocks:%d,mode:%d,carrier:%s,passes:%d,cuts:%d}" % [state, score[0], score[1], puck_p.x, puck_p.y, puck_v.length(), str(inside), n_shots, n_nudges, n_spins, n_touch, n_saves, n_blocks, mode, "0" if carrier == null else str(int(carrier["team"])), n_passes, n_cuts])
 
 
 # ------------------------------------------------------------------ debug ----

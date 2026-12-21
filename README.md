@@ -4,14 +4,27 @@ Play: https://novaai77.github.io/hockey/
 
 Classic rod hockey on a 3D table. You're red, defending the net nearest the camera. First to 5 wins.
 
+Two modes, picked on the menu:
+
+**Retro**: plays like the real toy. Pure physics, no aim help.
+
 | Action | Mouse | Touch |
 |---|---|---|
 | Slide the player nearest the puck along his slot | move the mouse | drag |
-| Spin and shoot (longer hold = harder) | hold & release | hold & release |
-| Zoom | mouse wheel (or + / −) | pinch |
+| Spin him (longer hold = harder) | hold & release | hold & release |
 
-The player you control has a gold ring under him; control switches automatically to whoever is nearest the puck.
-Your goalie also tracks the puck on his own when you're controlling someone else.
+**Super**: arcade passing and shooting.
+
+| Action | Keyboard | Mouse | Touch |
+|---|---|---|---|
+| Move along the slot (goalie: left/right) | W/S or arrows | move the mouse | drag |
+| Pass to the best open teammate | Z or J | left click | PASS button |
+| Shoot | X or K | right click | SHOOT button |
+
+Passes are usually clean but can be picked off now and then; the computer passes too.
+Without the puck, Shoot spins your player to knock it off an opponent's stick.
+
+Zoom in either mode: mouse wheel, + / −, or pinch.
 
 ## What's in here
 - **Repo root**: the web build of Table Hockey (served by GitHub Pages).
