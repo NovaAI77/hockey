@@ -236,6 +236,7 @@ var music_player: AudioStreamPlayer
 var voice_player: AudioStreamPlayer
 var next_voice := 10.0
 var last_voice := ""
+var crowd_base := -2.0
 var crowd_player: AudioStreamPlayer
 var swatches := [[], []]
 var l_team_names: Array = []
@@ -246,12 +247,6 @@ var font_ui_bold: Font
 
 func _build_sfx() -> void:
 	# buses: Music and SFX, each with its own volume slider
-	for bn in ["Music", "SFX"]:
-		if AudioServer.get_bus_index(bn) == -1:
-			AudioServer.add_bus()
-			var i := AudioServer.bus_count - 1
-			AudioServer.set_bus_name(i, bn)
-			AudioServer.set_bus_send(i, "Master")
 	# your files in res://audio/<name>.ogg / .mp3 / .wav (placeholders ship with the game)
 	for n in SOUND_NAMES:
 		for ext in ["ogg", "mp3", "wav"]:
@@ -268,18 +263,18 @@ func _build_sfx() -> void:
 				(st as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
 				(st as AudioStreamWAV).loop_end = int((st as AudioStreamWAV).get_length() * (st as AudioStreamWAV).mix_rate)
 	music_player = AudioStreamPlayer.new()
-	music_player.bus = "Music"
+	music_player.bus = "Master"
 	add_child(music_player)
 	crowd_player = AudioStreamPlayer.new()
-	crowd_player.bus = "SFX"
+	crowd_player.bus = "Master"
 	crowd_player.volume_db = -10.0
 	add_child(crowd_player)
 	voice_player = AudioStreamPlayer.new()
-	voice_player.bus = "SFX"
+	voice_player.bus = "Master"
 	add_child(voice_player)
 	for i in 12:
 		var a := AudioStreamPlayer.new()
-		a.bus = "SFX"
+		a.bus = "Master"
 		add_child(a)
 		players.append(a)
 
@@ -297,7 +292,7 @@ func play(n: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
 		if not ap.playing:
 			ap.stream = sfx[key]
 			ap.pitch_scale = pitch
-			ap.volume_db = vol_db
+			ap.volume_db = _vdb(vol_db, sfx_vol)
 			ap.play()
 			return
 
@@ -316,7 +311,8 @@ func _crowd(on: bool) -> void:
 	if on and sfx.has(bed):
 		if not crowd_player.playing:
 			crowd_player.stream = sfx[bed]
-			crowd_player.volume_db = -2.0 if bed == "ambiance" else -10.0
+			crowd_base = -2.0 if bed == "ambiance" else -10.0
+			crowd_player.volume_db = _vdb(crowd_base, sfx_vol)
 			crowd_player.play()
 		next_voice = randf_range(6.0, 12.0)
 	elif not on:
@@ -342,11 +338,17 @@ func _voices(dt: float) -> void:
 	next_voice = randf_range(9.0, 20.0)
 
 
+func _vdb(base: float, vol: float) -> float:
+	return base + linear_to_db(maxf(vol, 0.0001))
+
+
 func _apply_volumes() -> void:
-	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Music"), linear_to_db(maxf(music_vol, 0.0001)))
-	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("SFX"), linear_to_db(maxf(sfx_vol, 0.0001)))
-	AudioServer.set_bus_mute(AudioServer.get_bus_index("Music"), music_vol <= 0.01)
-	AudioServer.set_bus_mute(AudioServer.get_bus_index("SFX"), sfx_vol <= 0.01)
+	if music_player:
+		music_player.volume_db = _vdb(0.0, music_vol)
+	if crowd_player:
+		crowd_player.volume_db = _vdb(crowd_base, sfx_vol)
+	if voice_player:
+		voice_player.volume_db = _vdb(0.0, sfx_vol)
 
 
 func _team_color(team: int) -> Color:
