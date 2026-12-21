@@ -27,11 +27,19 @@ Two modes, picked on the menu:
 
 **Super**: arcade passing and shooting.
 
-| Action | Keyboard | Mouse | Touch |
+| Action | Keyboard & mouse | Controller | Touch |
 |---|---|---|---|
-| Move along the slot (goalie: A/D or left/right) | W/S or up/down arrows | — | drag |
-| Pass to the best open teammate | Z or J | left click | PASS button |
-| Shoot | X or K | right click | SHOOT button |
+| Move your player up/down his slot | W/S or up/down arrows | right stick (or d-pad up/down) | drag |
+| Move your goalie left/right | A/D or left/right arrows | left stick (or d-pad left/right) | — |
+| Shoot, or poke-check without the puck | right click, X or K | A or RT | SHOOT button |
+| Pass, or poke-check without the puck | left click, Z or J | X or RB | PASS button |
+| Menu | Esc | Start | — |
+
+Retro works with the same sticks and keys too: hold and release A (or the left mouse button) to spin.
+
+Pressing PLAY opens a controls page first. It shows the layout for whatever you're using and has an
+**Auto goalie** checkbox (G on the keyboard, B on a controller): tick it and the computer plays your goalie.
+Without the puck, your shot button spins whichever of your player and goalie is nearer the puck.
 
 Touch the puck and it sticks to your stick until an opponent poke-checks you (his spinning stick hits the puck or your stick).
 Passes are usually clean but can be picked off now and then; the computer passes too.

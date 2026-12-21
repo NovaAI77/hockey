@@ -30,6 +30,7 @@ var mode := M.SUPER
 var carrier = null          # Super: figure holding the puck
 var pass_info := {}         # Super: pass in flight {to, cut, team, t}
 var mouse_seen := 0.0
+var pad_seen := 0.0   # keys / stick used lately: the mouse stops steering until it moves
 var last_mouse := Vector2.ZERO
 var mode_btns: Array = []
 var pass_btn: Button
@@ -87,6 +88,12 @@ var l_msg: Label
 var l_sub: Label
 var l_hint: Label
 var menu: Control
+var controls: Control
+var controls_body: VBoxContainer
+var auto_goalie := false
+var auto_goalie_cb: CheckBox
+var trig_down := {}
+const DEADZONE := 0.25
 var over: Control
 var l_final: Label
 var diff_btns: Array = []
@@ -521,6 +528,9 @@ func _load_settings() -> void:
 		difficulty = int(cf.get_value("game", "difficulty", 1))
 		music_vol = float(cf.get_value("sound", "music", 0.7))
 		sfx_vol = float(cf.get_value("sound", "sfx", 0.9))
+		auto_goalie = bool(cf.get_value("game", "auto_goalie", DisplayServer.is_touchscreen_available()))
+	else:
+		auto_goalie = DisplayServer.is_touchscreen_available()   # phones: nothing to steer the goalie with
 
 
 func _save_settings() -> void:
@@ -531,6 +541,7 @@ func _save_settings() -> void:
 	cf.set_value("game", "difficulty", difficulty)
 	cf.set_value("sound", "music", music_vol)
 	cf.set_value("sound", "sfx", sfx_vol)
+	cf.set_value("game", "auto_goalie", auto_goalie)
 	cf.save("user://settings.cfg")
 
 
@@ -765,7 +776,7 @@ func _build_ui() -> void:
 	mv.add_child(spacer)
 	var play_b := _btn("PLAY", mv, Color("f2561d"), 34)
 	play_b.custom_minimum_size = Vector2(520, 58)
-	play_b.pressed.connect(_start_game)
+	play_b.pressed.connect(_show_controls)
 	if not OS.has_feature("web"):
 		var quit_b := _btn("QUIT", mv, Color("1c2a4a"), 22)
 		quit_b.custom_minimum_size = Vector2(520, 40)
@@ -774,6 +785,8 @@ func _build_ui() -> void:
 	_set_difficulty(difficulty)
 	_set_mode(mode)
 	_apply_volumes()
+
+	_build_controls(ui)
 
 	# ---- game over
 	over = ColorRect.new()
@@ -801,11 +814,143 @@ func _build_ui() -> void:
 
 func _to_menu() -> void:
 	over.visible = false
+	controls.visible = false
 	menu.visible = true
 	state = S.MENU
 	msg("", "")
 	_crowd(false)
 	_music(true)
+
+
+# ------------------------------------------------------- controls page ----
+
+func _build_controls(ui: CanvasLayer) -> void:
+	controls = ColorRect.new()
+	(controls as ColorRect).color = Color(0.015, 0.03, 0.07, 0.9)
+	controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	controls.mouse_filter = Control.MOUSE_FILTER_STOP
+	controls.visible = false
+	ui.add_child(controls)
+	var cc := CenterContainer.new()
+	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	controls.add_child(cc)
+	controls_body = VBoxContainer.new()
+	controls_body.add_theme_constant_override("separation", 18)
+	cc.add_child(controls_body)
+
+
+func _show_controls() -> void:
+	play("click")
+	_save_settings()
+	for c in controls_body.get_children():
+		c.queue_free()
+	var pad := Input.get_connected_joypads().size() > 0
+	var retro := mode == M.RETRO
+	var t := _lbl("CONTROLS", 54, Color.WHITE, controls_body, font_title)
+	t.label_settings.outline_color = Color("0a4f8a")
+	var sub := _lbl(("RETRO" if retro else "SUPER") + "  •  " + ("controller connected" if pad else "no controller found: keyboard & mouse"), 20, Color("5fe9ff"), controls_body)
+	sub.label_settings.outline_size = 0
+	var cols := _row(controls_body, 22)
+	cols.alignment = BoxContainer.ALIGNMENT_CENTER
+	var g := "(auto)" if auto_goalie else ""
+	var pad_rows := [
+		["LEFT STICK  left / right", "Goalie " + g],
+		["RIGHT STICK  up / down", "Player"],
+	]
+	var kb_rows := [
+		["A / D", "Goalie " + g],
+		["W / S", "Player" + ("  (or slide the mouse)" if retro else "")],
+	]
+	if retro:
+		pad_rows.append(["HOLD & RELEASE  A", "Spin to shoot"])
+		kb_rows.append(["HOLD & RELEASE  LEFT CLICK", "Spin to shoot"])
+	else:
+		pad_rows.append(["A  or  RT", "Shoot  •  poke-check"])
+		pad_rows.append(["X  or  RB", "Pass  •  poke-check"])
+		kb_rows.append(["RIGHT CLICK  or  X", "Shoot  •  poke-check"])
+		kb_rows.append(["LEFT CLICK  or  Z", "Pass  •  poke-check"])
+	pad_rows.append(["START", "Menu"])
+	kb_rows.append(["WHEEL  /  ESC", "Zoom  /  Menu"])
+	_controls_card(cols, "CONTROLLER", pad_rows, pad)
+	_controls_card(cols, "KEYBOARD & MOUSE", kb_rows, not pad)
+	var note := _lbl("Without the puck, your shot button spins whoever's closest (your player or your goalie) to poke it loose.", 18, Color("cfe6ff"), controls_body)
+	note.label_settings.outline_size = 0
+	auto_goalie_cb = CheckBox.new()
+	auto_goalie_cb.text = "  AUTO GOALIE  —  the computer plays your goalie"
+	auto_goalie_cb.button_pressed = auto_goalie
+	auto_goalie_cb.add_theme_font_override("font", font_ui_bold)
+	auto_goalie_cb.add_theme_font_size_override("font_size", 24)
+	auto_goalie_cb.add_theme_color_override("font_color", Color.WHITE)
+	auto_goalie_cb.add_theme_color_override("font_pressed_color", Color("ffd23f"))
+	auto_goalie_cb.add_theme_color_override("font_hover_color", Color("5fe9ff"))
+	auto_goalie_cb.add_theme_color_override("font_hover_pressed_color", Color("ffd23f"))
+	auto_goalie_cb.add_theme_icon_override("checked", _box_icon(true))
+	auto_goalie_cb.add_theme_icon_override("unchecked", _box_icon(false))
+	auto_goalie_cb.focus_mode = Control.FOCUS_NONE
+	auto_goalie_cb.toggled.connect(func(on: bool) -> void:
+		auto_goalie = on
+		play("click")
+		_save_settings()
+		_show_controls())
+	var cbc := CenterContainer.new()
+	cbc.add_child(auto_goalie_cb)
+	controls_body.add_child(cbc)
+	var brow := _row(controls_body, 14)
+	brow.alignment = BoxContainer.ALIGNMENT_CENTER
+	var back := _btn("BACK", brow, Color("1c2a4a"), 24)
+	back.custom_minimum_size = Vector2(170, 58)
+	back.pressed.connect(func() -> void: controls.visible = false; menu.visible = true)
+	var go := _btn("START", brow, Color("f2561d"), 32)
+	go.custom_minimum_size = Vector2(300, 58)
+	go.pressed.connect(_start_game)
+	var hint := _lbl(("Press A to start  •  B for auto goalie" if pad else "Press Space or Enter to start  •  G for auto goalie"), 18, Color("7fb2e5"), controls_body)
+	hint.label_settings.outline_size = 0
+	menu.visible = false
+	controls.visible = true
+
+
+func _controls_card(parent: Node, title: String, rows: Array, lit: bool) -> void:
+	var pc := PanelContainer.new()
+	var sb := _style(Color(0.04, 0.08, 0.17, 0.95), 14, 3, Color("2ee6ff") if lit else Color("1c2a4a"))
+	sb.content_margin_left = 26
+	sb.content_margin_right = 26
+	sb.content_margin_top = 16
+	sb.content_margin_bottom = 18
+	pc.add_theme_stylebox_override("panel", sb)
+	pc.custom_minimum_size = Vector2(470, 0)
+	parent.add_child(pc)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	pc.add_child(v)
+	var h := _lbl(title, 26, Color("ffb02e") if lit else Color("7fb2e5"), v, font_title)
+	h.label_settings.outline_size = 0
+	for r in rows:
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 12)
+		v.add_child(hb)
+		var k := _lbl(r[0], 19, Color("5fe9ff"), hb, font_ui_bold)
+		k.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		k.custom_minimum_size = Vector2(230, 0)
+		k.label_settings.outline_size = 0
+		var d := _lbl(r[1], 19, Color.WHITE, hb, font_ui)
+		d.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		d.label_settings.outline_size = 0
+
+
+func _box_icon(on: bool) -> ImageTexture:
+	var n := 30
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for y in n:
+		for x in n:
+			var edge := x < 3 or y < 3 or x >= n - 3 or y >= n - 3
+			if edge:
+				img.set_pixel(x, y, Color("2ee6ff"))
+			elif on and x >= 7 and y >= 7 and x < n - 7 and y < n - 7:
+				img.set_pixel(x, y, Color("ffb02e"))
+			else:
+				img.set_pixel(x, y, Color(0.03, 0.06, 0.14, 1))
+	return ImageTexture.create_from_image(img)
 
 
 func _overlay(ui: CanvasLayer) -> Control:
@@ -830,11 +975,11 @@ func _set_mode(i: int) -> void:
 	for k in mode_btns.size():
 		(mode_btns[k] as Button).modulate = Color(1, 1, 1, 1) if k == i else Color(1, 1, 1, 0.4)
 	if l_mode:
-		l_mode.text = ("Like the old table. Slide with the mouse or your finger, hold and release to spin. Where the puck goes is all physics." if i == M.RETRO
-			else "W/S or the Up/Down arrows to move (goalie: A/D or Left/Right). Z or J to pass, X or K to shoot. Touch the puck and it's yours until someone poke-checks you.")
+		l_mode.text = ("Like the old table. Slide with the mouse, W/S or a stick, hold and release to spin. Where the puck goes is all physics." if i == M.RETRO
+			else "Pass, shoot and poke-check. Touch the puck and it's yours until someone pokes it loose. Controllers work too.")
 	if l_hint:
-		l_hint.text = ("Move to slide  •  hold & release to spin  •  wheel / pinch to zoom" if i == M.RETRO
-			else "W/S or Up/Down to move  •  Z / J pass  •  X / K shoot  •  wheel / pinch to zoom")
+		l_hint.text = ("W/S or mouse: player  •  A/D: goalie  •  hold & release click to spin  •  wheel / pinch to zoom" if i == M.RETRO
+			else "W/S: player  •  A/D: goalie  •  right click / X: shoot  •  left click / Z: pass  •  wheel / pinch to zoom")
 		if not OS.has_feature("web"):
 			l_hint.text = l_hint.text.replace("wheel / pinch to zoom", "wheel to zoom") + "  •  Esc menu  •  F11 fullscreen"
 	_save_settings()
@@ -850,6 +995,7 @@ func msg(text: String, sub: String = "", col: Color = Color("ffd23f")) -> void:
 
 func _start_game() -> void:
 	menu.visible = false
+	controls.visible = false
 	_music(false)
 	_crowd(true)
 	_save_settings()
@@ -947,32 +1093,150 @@ func _unhandled_input(event: InputEvent) -> void:
 			if pinch_d > 0:
 				zoom_target = clampf(zoom_target + (d - pinch_d) / 400.0, 0.0, 1.0)
 			pinch_d = d
+	elif event is InputEventJoypadButton:
+		_joy_button(event as InputEventJoypadButton)
 	elif event is InputEventKey and event.is_pressed() and not event.is_echo():
 		var k: InputEventKey = event
+		if k.keycode == KEY_ENTER and k.alt_pressed:
+			_toggle_fullscreen()
+			return
 		match k.keycode:
 			KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
 				zoom_target = clampf(zoom_target + 0.25, 0.0, 1.0)
 			KEY_MINUS, KEY_KP_SUBTRACT:
 				zoom_target = clampf(zoom_target - 0.25, 0.0, 1.0)
-			KEY_SPACE:
-				if state == S.MENU:
-					_start_game()
+			KEY_SPACE, KEY_ENTER, KEY_KP_ENTER:
+				if state == S.MENU and not k.alt_pressed:
+					if controls.visible:
+						_start_game()
+					elif menu.visible:
+						_show_controls()
+			KEY_G:
+				if controls.visible:
+					auto_goalie_cb.button_pressed = not auto_goalie
 			KEY_Z, KEY_J:
 				_human_pass()
 			KEY_X, KEY_K:
 				_human_shoot()
 			KEY_F11:
 				_toggle_fullscreen()
-			KEY_ENTER:
-				if k.alt_pressed:
-					_toggle_fullscreen()
+			KEY_F:
+				pass
 			KEY_ESCAPE:
-				if OS.has_feature("web"):
+				if controls.visible:
+					controls.visible = false
+					menu.visible = true
+				elif OS.has_feature("web"):
 					pass
 				elif state == S.MENU:
 					get_tree().quit()
 				else:
 					_to_menu()
+
+
+func _joy_axis(axis: JoyAxis) -> float:
+	var best := 0.0
+	for d in Input.get_connected_joypads():
+		var v := Input.get_joy_axis(d, axis)
+		if absf(v) > absf(best):
+			best = v
+	if absf(best) < DEADZONE:
+		return 0.0
+	return signf(best) * (absf(best) - DEADZONE) / (1.0 - DEADZONE)
+
+
+func _joy_button(e: InputEventJoypadButton) -> void:
+	if controls.visible:
+		if e.pressed and e.button_index == JOY_BUTTON_A:
+			_start_game()
+		elif e.pressed and e.button_index == JOY_BUTTON_B:
+			auto_goalie_cb.button_pressed = not auto_goalie
+		elif e.pressed and e.button_index in [JOY_BUTTON_BACK, JOY_BUTTON_START]:
+			controls.visible = false
+			menu.visible = true
+		return
+	if state == S.MENU:
+		if e.pressed and e.button_index in [JOY_BUTTON_A, JOY_BUTTON_START]:
+			if over.visible:
+				_start_game()
+			elif menu.visible:
+				_show_controls()
+		return
+	if e.pressed and e.button_index == JOY_BUTTON_START:
+		_to_menu()
+		return
+	if mode == M.SUPER:
+		if e.pressed and e.button_index == JOY_BUTTON_A:
+			_human_shoot()
+		elif e.pressed and e.button_index in [JOY_BUTTON_X, JOY_BUTTON_RIGHT_SHOULDER]:
+			_human_pass()
+	elif e.button_index == JOY_BUTTON_A:
+		if e.pressed:
+			holding = true
+			hold_t = 0.0
+		elif holding:
+			holding = false
+			_shoot_active()
+
+
+func _poll_triggers() -> void:
+	# triggers are axes, so watch for them crossing the halfway mark
+	for d in Input.get_connected_joypads():
+		for ax in [JOY_AXIS_TRIGGER_RIGHT, JOY_AXIS_TRIGGER_LEFT]:
+			var key := "%d_%d" % [d, ax]
+			var down := Input.get_joy_axis(d, ax) > 0.6
+			if down and not trig_down.get(key, false) and state == S.PLAY and mode == M.SUPER:
+				if ax == JOY_AXIS_TRIGGER_RIGHT:
+					_human_shoot()
+				else:
+					_human_pass()
+			trig_down[key] = down
+
+
+func _my_goalie():
+	for f in figs:
+		if int(f["team"]) == 1 and f["kind"] == "goalie":
+			return f
+	return null
+
+
+# whoever should spin when you hit shoot without the puck: your player, or your
+# goalie if he's the one nearer the puck (and you're steering him)
+func _spinner():
+	var g = _my_goalie()
+	if active == null or auto_goalie or g == null:
+		return active
+	var da := _blade_world(active).distance_to(puck_p)
+	var dg := _blade_world(g).distance_to(puck_p)
+	return g if dg < da else active
+
+
+func _goalie_human_move(f: Dictionary, dt: float) -> void:
+	var dir := (1.0 if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) else 0.0)
+	for d in Input.get_connected_joypads():
+		dir += (1.0 if Input.is_joy_button_pressed(d, JOY_BUTTON_DPAD_RIGHT) else 0.0) - (1.0 if Input.is_joy_button_pressed(d, JOY_BUTTON_DPAD_LEFT) else 0.0)
+	var stick := _joy_axis(JOY_AXIS_LEFT_X)
+	if stick != 0.0:
+		dir = stick
+	dir = clampf(dir, -1.0, 1.0)
+	if dir == 0.0:
+		return
+	var a: Vector2 = f["a"]
+	var b: Vector2 = f["b"]
+	# screen right is +x for the near goalie
+	dir *= signf(b.x - a.x)
+	f["t"] = clampf(float(f["t"]) + dir * SLIDE_SPEED * dt / maxf(a.distance_to(b), 0.01), 0.0, 1.0)
+
+
+# -1..1 for the player's up/down: W/S, arrow keys, d-pad, right stick
+func _player_input() -> float:
+	var dir := (1.0 if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) else 0.0) - (1.0 if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) else 0.0)
+	for d in Input.get_connected_joypads():
+		dir += (1.0 if Input.is_joy_button_pressed(d, JOY_BUTTON_DPAD_UP) else 0.0) - (1.0 if Input.is_joy_button_pressed(d, JOY_BUTTON_DPAD_DOWN) else 0.0)
+	var stick := -_joy_axis(JOY_AXIS_RIGHT_Y)
+	if stick != 0.0:
+		dir = stick
+	return clampf(dir, -1.0, 1.0)
 
 
 func _toggle_fullscreen() -> void:
@@ -1038,6 +1302,11 @@ func _start_spin(f: Dictionary, power: float) -> void:
 
 func _shoot_active() -> void:
 	if state != S.PLAY or active == null:
+		return
+	var who = _spinner()
+	if who != active:
+		active["rot"] = 0.0
+		_start_spin(who, 0.35 + clampf(hold_t / WIND_MAX, 0.0, 1.0) * 0.65)
 		return
 	var p := clampf(hold_t / WIND_MAX, 0.0, 1.0)
 	_start_spin(active, 0.35 + p * 0.65)
@@ -1156,6 +1425,8 @@ func _human_pass() -> void:
 		return
 	if carrier != null and int(carrier["team"]) == 1:
 		_do_pass(carrier)
+	elif _spinner() != null:
+		_start_spin(_spinner(), 0.7)   # no puck: poke-check
 
 
 func _human_shoot() -> void:
@@ -1163,8 +1434,8 @@ func _human_shoot() -> void:
 		return
 	if carrier != null and int(carrier["team"]) == 1:
 		_do_shot(carrier)
-	elif active != null:
-		_start_spin(active, 0.7)   # no puck: spin to knock it off their stick
+	elif _spinner() != null:
+		_start_spin(_spinner(), 0.7)   # no puck: spin to knock it off their stick
 
 
 func _super_carrier_ai(f: Dictionary, dt: float) -> void:
@@ -1199,14 +1470,14 @@ func _choose_active() -> void:
 	var best = null
 	var best_d := INF
 	for f in figs:
-		if int(f["team"]) != 1:
+		if int(f["team"]) != 1 or f["kind"] == "goalie":
 			continue
 		var lp := _lane_point(f, _lane_t(f, puck_p))
 		var d := lp.distance_to(puck_p)
 		if d < best_d:
 			best_d = d
 			best = f
-	if active == null:
+	if active == null or active["kind"] == "goalie":
 		active = best
 		return
 	var cur_d := _lane_point(active, _lane_t(active, puck_p)).distance_to(puck_p)
@@ -1283,20 +1554,33 @@ func _update_figures(dt: float) -> void:
 		var mp := get_viewport().get_mouse_position()
 		if mp.distance_to(last_mouse) > 2.0:
 			mouse_seen = 0.8
+			pad_seen = 0.0
 			last_mouse = mp
 		mouse_seen = maxf(0.0, mouse_seen - dt)
+		pad_seen = maxf(0.0, pad_seen - dt) if pad_seen < 1.0 else pad_seen
 		mouse_pt = _mouse_on_table()
 		if not demo:
 			_choose_active()
 		if holding:
 			hold_t += dt
+		_poll_triggers()
 	for f in figs:
 		var old: Vector2 = f["pos"]
 		var team: int = f["team"]
 		f["cool"] = maxf(0.0, float(f["cool"]) - dt)
 		f["cool_cap"] = maxf(0.0, float(f.get("cool_cap", 0.0)) - dt)
 		var super_mode := mode == M.SUPER
-		if state == S.PLAY and super_mode and carrier == f and (team == -1 or demo):
+		var my_goalie: bool = state == S.PLAY and team == 1 and not demo and f["kind"] == "goalie"
+		if my_goalie:
+			if super_mode and carrier == f and auto_goalie:
+				_super_carrier_ai(f, dt)
+			elif super_mode and not pass_info.is_empty() and pass_info["to"] == f:
+				pass
+			elif auto_goalie:
+				_ai(f, dt, false)
+			else:
+				_goalie_human_move(f, dt)
+		elif state == S.PLAY and super_mode and carrier == f and (team == -1 or demo):
 			_super_carrier_ai(f, dt)
 		elif state == S.PLAY and super_mode and not pass_info.is_empty() and pass_info["to"] == f:
 			pass   # receiver waits for the pass
@@ -1306,7 +1590,14 @@ func _update_figures(dt: float) -> void:
 			if team == -1 or demo:
 				_ai(f, dt, team == 1)
 			elif f == active:
-				_move_toward_t(f, _lane_t(f, mouse_pt - (_blade_world(f) - old) * 0.6), SLIDE_SPEED, dt)
+				var pin := _player_input()
+				if pin != 0.0:
+					var a2: Vector2 = f["a"]
+					var b2: Vector2 = f["b"]
+					f["t"] = clampf(float(f["t"]) + pin * signf(a2.y - b2.y) * SLIDE_SPEED * dt / maxf(a2.distance_to(b2), 0.01), 0.0, 1.0)
+					pad_seen = 1.0
+				elif pad_seen <= 0.0 or touches.size() > 0:
+					_move_toward_t(f, _lane_t(f, mouse_pt - (_blade_world(f) - old) * 0.6), SLIDE_SPEED, dt)
 				if holding and float(f["spin_left"]) <= 0.0:
 					f["rot"] = -clampf(hold_t / WIND_MAX, 0.0, 1.0) * 1.2
 			elif f["kind"] == "goalie":
@@ -1330,21 +1621,14 @@ func _update_figures(dt: float) -> void:
 
 
 func _super_human_move(f: Dictionary, dt: float) -> void:
-	var up := Input.is_action_pressed("ui_up") or Input.is_key_pressed(KEY_W)
-	var down := Input.is_action_pressed("ui_down") or Input.is_key_pressed(KEY_S)
-	var left := Input.is_action_pressed("ui_left") or Input.is_key_pressed(KEY_A)
-	var right := Input.is_action_pressed("ui_right") or Input.is_key_pressed(KEY_D)
+	if f["kind"] == "goalie":
+		_goalie_human_move(f, dt)
+		return
 	var a: Vector2 = f["a"]
 	var b: Vector2 = f["b"]
 	var length := a.distance_to(b)
-	var dir := 0.0
-	if f["kind"] == "goalie":
-		dir = (1.0 if right else 0.0) - (1.0 if left else 0.0)
-		dir *= signf(b.x - a.x)
-	else:
-		# up the screen = toward the far end (-z)
-		dir = (1.0 if up else 0.0) - (1.0 if down else 0.0)
-		dir *= signf(a.y - b.y)
+	# up the screen = toward the far end (-z)
+	var dir := _player_input() * signf(a.y - b.y)
 	if dir != 0.0:
 		f["t"] = clampf(float(f["t"]) + dir * SLIDE_SPEED * dt / maxf(length, 0.01), 0.0, 1.0)
 	elif touches.size() > 0:
