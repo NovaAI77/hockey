@@ -106,3 +106,19 @@ static func stick_basis(up: Vector3, toe: Vector3) -> Basis:
 	x = (x - y * x.dot(y)).normalized()
 	var z := x.cross(y).normalized()
 	return Basis(x, y, z)
+
+
+## Player hockey glove. Origin = wrist, fingers along +Y, palm toward +Z.
+static func player_glove(main: Color, trim: Color) -> Node3D:
+	var g := Node3D.new()
+	var m := U.toon(main, true, 0.01)
+	var t := U.toon(trim, false)
+	var palm := U.toon(Color("6b4a2f"), false)
+	U.mi(U.cyl(0.075, 0.13, 0.085), m, g, Vector3(0, -0.02, 0))         # cuff
+	U.mi(U.cyl(0.078, 0.03), t, g, Vector3(0, 0.0, 0))                  # cuff stripe
+	U.mi(U.extrude(U.rrect(0.13, 0.15, 0.04), 0.085), m, g, Vector3(0, 0.12, 0))
+	U.mi(U.box(Vector3(0.11, 0.1, 0.01)), palm, g, Vector3(0, 0.13, 0.045))
+	for i in 3:                                                         # finger rolls
+		U.mi(U.capsule(0.022, 0.13), m, g, Vector3(-0.035 + i * 0.035, 0.2, -0.01))
+	U.mi(U.capsule(0.024, 0.09), m, g, Vector3(0.075, 0.1, 0.02), Vector3(0, 0, -0.6))  # thumb
+	return g

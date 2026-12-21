@@ -30,6 +30,11 @@ var s_shaft: MeshInstance3D
 var s_blade: MeshInstance3D
 var blade_local := Vector3(0.3, 0.03, -0.95)
 var s_stick: Node3D
+var s_gloves: Array = []
+var s_number: Label3D
+const PLAYER_NUMBER := "13"
+const PLAYER_NAME := ""
+const GLOVE_COLOR := Color("1d2b53")
 var last_v := Vector3.ZERO
 var caught := false
 var puck: RigidBody3D
@@ -497,6 +502,29 @@ func _setup_shooter_model() -> void:
 	p_body.visible = false
 	s_stick = Gear.player_stick()
 	player.add_child(s_stick)
+	# the model has bare hands: hide them and put hockey gloves on
+	s_rig.shrink = {"LeftHand": 0.05, "RightHand": 0.05}
+	for i in 2:
+		var gl := Gear.player_glove(GLOVE_COLOR, Color("c9ced6"))
+		gl.scale = Vector3.ONE * 1.1
+		player.add_child(gl)
+		s_gloves.append(gl)
+	# number (and name) on the back of the jersey, kept crisp in-game
+	s_number = Label3D.new()
+	s_number.text = PLAYER_NUMBER if PLAYER_NAME == "" else PLAYER_NAME + "\n" + PLAYER_NUMBER
+	s_number.font_size = 150
+	s_number.outline_size = 26
+	s_number.modulate = Color("1d2b53")
+	s_number.outline_modulate = Color("9aa3ad")
+	s_number.pixel_size = 0.002
+	s_number.double_sided = false
+	s_number.shaded = false
+	player.add_child(s_number)
+
+
+## Shooter model space -> player-local point.
+func _from_model(m: Vector3) -> Vector3:
+	return Vector3(-m.x, m.y, -m.z) * s_scale
 
 
 ## Player-local point -> shooter model space.
@@ -536,6 +564,21 @@ func _pose_shooter(stride_amt: float, wind: float) -> void:
 	s_rig.reach("LeftArm", "LeftForeArm", "LeftHand", _to_model(grip_top), Vector3(1, -1, -0.2))
 	s_rig.reach("RightArm", "RightForeArm", "RightHand", _to_model(grip_low), Vector3(-1, -1, -0.2))
 	s_rig.apply()
+	s_rig.compute()
+	# gloves on the wrists, wrapped around the shaft
+	var hands := [["LeftHand", "LeftForeArm"], ["RightHand", "RightForeArm"]]
+	for i in 2:
+		var hp := _from_model(s_rig.pos(hands[i][0]))
+		var fa := (hp - _from_model(s_rig.pos(hands[i][1]))).normalized()
+		var gy := (fa * 0.6 + up * 0.4).normalized()
+		var gz := (Vector3(0, 0, -1) - gy * gy.z).normalized()
+		(s_gloves[i] as Node3D).transform = Transform3D(Basis(gy.cross(gz).normalized(), gy, gz).scaled(Vector3.ONE * 1.1), hp - gy * 0.03)
+	# number rides on the upper back
+	var sp := _from_model(s_rig.pos("Spine01"))
+	var nk := _from_model(s_rig.pos("neck"))
+	var sy := (nk - sp).normalized()
+	var sz := (Vector3(0, 0, 1) - sy * sy.z).normalized()
+	s_number.transform = Transform3D(Basis(sy.cross(sz).normalized(), sy, sz), sp.lerp(nk, 0.15) + sz * 0.19)
 
 
 func _build_puck() -> void:
