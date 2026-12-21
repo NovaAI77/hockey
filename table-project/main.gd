@@ -98,8 +98,10 @@ func _ready() -> void:
 	for ln in t["lanes"]:
 		_add_figure(ln)
 	_build_puck()
+	_load_settings()
 	_build_sfx()
 	_build_ui()
+	_apply_teams()
 	var q = JavaScriptBridge.eval("window.location.search", true) if OS.has_feature("web") else ""
 	var qs := str(q)
 	for arg in OS.get_cmdline_user_args():
@@ -107,6 +109,7 @@ func _ready() -> void:
 	sim_time = float(qs.get_slice("simtime=", 1).get_slice("&", 0)) if qs.find("simtime=") >= 0 else 0.0
 	demo = qs.find("demo") >= 0
 	debug_shapes = qs.find("debug") >= 0
+	beauty = qs.find("beauty") >= 0
 	if qs.find("retro") >= 0:
 		_set_mode(M.RETRO)
 	if qs.find("zoom=") >= 0:
@@ -117,6 +120,8 @@ func _ready() -> void:
 		_draw_debug_shapes()
 	if demo or view >= 0:
 		_start_game()
+	else:
+		_music(true)
 	_place_figures()
 
 
@@ -153,7 +158,7 @@ func _build_world() -> void:
 	lamp.rotation_degrees = Vector3(-90, 0, 0)
 	lamp.spot_angle = 45
 	lamp.spot_range = 4
-	lamp.light_energy = 0.9
+	lamp.light_energy = 0.6
 	lamp.light_color = Color("fff1d6")
 	add_child(lamp)
 	lamp_goal = OmniLight3D.new()
@@ -184,7 +189,7 @@ func _add_figure(ln: Dictionary) -> void:
 	var team: int = ln["team"]
 	var red := team == 1
 	var kind: String = ln["kind"]
-	var node := Fig.make(kind, SKATER_H if kind == "skater" else GOALIE_H, Color("d7263d") if red else Color("1f4fbf"), not red)
+	var node := Fig.make(kind, SKATER_H if kind == "skater" else GOALIE_H, Color("d7263d"), false)
 	add_child(node)
 	var f := {
 		"node": node, "team": team, "kind": kind,
@@ -214,40 +219,181 @@ func _build_puck() -> void:
 	U.mi(U.cyl(PUCK_R * 0.35, PUCK_H + 0.001), stripe, puck_node, Vector3(0, PUCK_H / 2, 0))
 
 
+const TEAMS := [
+	["RED", "d7263d"], ["BLUE", "1f4fbf"], ["GREEN", "1d8a4e"], ["GOLD", "f2a900"], ["ORANGE", "ff6a13"],
+	["PURPLE", "6b3fa0"], ["NAVY", "1d2b53"], ["BLACK", "2a2a2a"], ["TEAL", "0e8c8c"], ["WHITE", "eeeeee"],
+]
+const SOUND_NAMES := ["horn", "cheer", "crowd_loop", "menu_music", "hit", "board", "ping", "whistle", "buzzer", "spin", "drop", "click"]
+
+var team_idx := 0
+var ui_layer: CanvasLayer
+var beauty := false
+var opp_idx := 1
+var music_vol := 0.7
+var sfx_vol := 0.9
+var music_player: AudioStreamPlayer
+var crowd_player: AudioStreamPlayer
+var swatches := [[], []]
+var l_team_names: Array = []
+var font_title: Font
+var font_ui: Font
+var font_ui_bold: Font
+
+
 func _build_sfx() -> void:
-	sfx["clack"] = U.tone([], 0.05, "noise", 0.9)
-	sfx["shot"] = U.tone([], 0.08, "noise", 1.0)
-	sfx["board"] = U.tone([110, 80], 0.12, "sine", 0.9, -40)
-	sfx["ping"] = U.tone([2093, 2794], 0.5, "sine", 0.5)
-	sfx["horn"] = U.tone([233, 294, 349], 1.4, "saw", 0.4, 0.0, true)
-	sfx["whistle"] = U.tone([2600, 2650], 0.35, "sine", 0.35, 0.0, true)
-	sfx["spin"] = U.tone([], 0.12, "noise", 0.3)
-	for i in 10:
+	# buses: Music and SFX, each with its own volume slider
+	for bn in ["Music", "SFX"]:
+		if AudioServer.get_bus_index(bn) == -1:
+			AudioServer.add_bus()
+			var i := AudioServer.bus_count - 1
+			AudioServer.set_bus_name(i, bn)
+			AudioServer.set_bus_send(i, "Master")
+	# your files in res://audio/<name>.ogg / .mp3 / .wav (placeholders ship with the game)
+	for n in SOUND_NAMES:
+		for ext in ["ogg", "mp3", "wav"]:
+			var path := "res://audio/%s.%s" % [n, ext]
+			if ResourceLoader.exists(path):
+				sfx[n] = load(path)
+				break
+	for loop_name in ["crowd_loop", "menu_music"]:
+		if sfx.has(loop_name):
+			var st = sfx[loop_name]
+			if st is AudioStreamOggVorbis or st is AudioStreamMP3:
+				st.loop = true
+			elif st is AudioStreamWAV:
+				(st as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
+				(st as AudioStreamWAV).loop_end = int((st as AudioStreamWAV).get_length() * (st as AudioStreamWAV).mix_rate)
+	music_player = AudioStreamPlayer.new()
+	music_player.bus = "Music"
+	add_child(music_player)
+	crowd_player = AudioStreamPlayer.new()
+	crowd_player.bus = "SFX"
+	crowd_player.volume_db = -10.0
+	add_child(crowd_player)
+	for i in 12:
 		var a := AudioStreamPlayer.new()
+		a.bus = "SFX"
 		add_child(a)
 		players.append(a)
 
 
+const ALIASES := {"clack": "hit", "shot": "hit"}
+
 func play(n: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
+	var key: String = ALIASES.get(n, n)
+	if not sfx.has(key):
+		return
+	if n == "shot":
+		vol_db += 4.0
 	for a in players:
 		var ap: AudioStreamPlayer = a
 		if not ap.playing:
-			ap.stream = sfx[n]
+			ap.stream = sfx[key]
 			ap.pitch_scale = pitch
 			ap.volume_db = vol_db
 			ap.play()
 			return
 
 
+func _music(on: bool) -> void:
+	if on and sfx.has("menu_music"):
+		if music_player.stream != sfx["menu_music"] or not music_player.playing:
+			music_player.stream = sfx["menu_music"]
+			music_player.play()
+	else:
+		music_player.stop()
+
+
+func _crowd(on: bool) -> void:
+	if on and sfx.has("crowd_loop"):
+		if not crowd_player.playing:
+			crowd_player.stream = sfx["crowd_loop"]
+			crowd_player.play()
+	elif not on:
+		crowd_player.stop()
+
+
+func _apply_volumes() -> void:
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Music"), linear_to_db(maxf(music_vol, 0.0001)))
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("SFX"), linear_to_db(maxf(sfx_vol, 0.0001)))
+	AudioServer.set_bus_mute(AudioServer.get_bus_index("Music"), music_vol <= 0.01)
+	AudioServer.set_bus_mute(AudioServer.get_bus_index("SFX"), sfx_vol <= 0.01)
+
+
+func _team_color(team: int) -> Color:
+	return Color(TEAMS[team_idx if team == 1 else opp_idx][1])
+
+
+func _team_name(team: int) -> String:
+	return TEAMS[team_idx if team == 1 else opp_idx][0]
+
+
+func _apply_teams() -> void:
+	for f in figs:
+		var c := _team_color(int(f["team"]))
+		for mi in (f["node"] as Node).find_children("*", "MeshInstance3D", true, false):
+			var m := (mi as MeshInstance3D).material_override as ShaderMaterial
+			if m:
+				m.set_shader_parameter("team", c)
+				m.set_shader_parameter("swap", 0.0 if c == Color(TEAMS[0][1]) else 1.0)
+	for k in 2:
+		for i in (swatches[k] as Array).size():
+			var b: Button = swatches[k][i]
+			var sel := i == (team_idx if k == 0 else opp_idx)
+			b.scale = Vector2.ONE * (1.18 if sel else 1.0)
+			var sb := b.get_theme_stylebox("normal") as StyleBoxFlat
+			sb.border_color = Color("ffd23f") if sel else Color("120d0a")
+			sb.set_border_width_all(4 if sel else 2)
+	for k in l_team_names.size():
+		(l_team_names[k] as Label).text = TEAMS[team_idx if k == 0 else opp_idx][0]
+
+
+func _pick_team(which: int, i: int) -> void:
+	if which == 0:
+		team_idx = i
+		if opp_idx == i:
+			opp_idx = (i + 1) % TEAMS.size()
+	else:
+		opp_idx = i
+		if team_idx == i:
+			team_idx = (i + 1) % TEAMS.size()
+	play("click", 1.2)
+	_apply_teams()
+	_save_settings()
+
+
+func _load_settings() -> void:
+	var cf := ConfigFile.new()
+	if cf.load("user://settings.cfg") == OK:
+		team_idx = int(cf.get_value("game", "team", 0))
+		opp_idx = int(cf.get_value("game", "opp", 1))
+		mode = int(cf.get_value("game", "mode", M.SUPER))
+		difficulty = int(cf.get_value("game", "difficulty", 1))
+		music_vol = float(cf.get_value("sound", "music", 0.7))
+		sfx_vol = float(cf.get_value("sound", "sfx", 0.9))
+
+
+func _save_settings() -> void:
+	var cf := ConfigFile.new()
+	cf.set_value("game", "team", team_idx)
+	cf.set_value("game", "opp", opp_idx)
+	cf.set_value("game", "mode", mode)
+	cf.set_value("game", "difficulty", difficulty)
+	cf.set_value("sound", "music", music_vol)
+	cf.set_value("sound", "sfx", sfx_vol)
+	cf.save("user://settings.cfg")
+
+
 # --------------------------------------------------------------------- UI ----
 
-func _lbl(text: String, size: int, color: Color, parent: Node) -> Label:
+func _lbl(text: String, size: int, color: Color, parent: Node, font: Font = null) -> Label:
 	var l := Label.new()
 	l.text = text
 	var ls := LabelSettings.new()
+	ls.font = font if font else font_ui_bold
 	ls.font_size = size
 	ls.font_color = color
-	ls.outline_size = int(size * 0.25)
+	ls.outline_size = int(size * 0.22)
 	ls.outline_color = Color("120d0a")
 	l.label_settings = ls
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -256,41 +402,92 @@ func _lbl(text: String, size: int, color: Color, parent: Node) -> Label:
 	return l
 
 
-func _btn(text: String, parent: Node, col: Color = Color("c8202f")) -> Button:
+func _style(col: Color, radius: int = 12, border: int = 3, bcol: Color = Color("120d0a")) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.set_corner_radius_all(radius)
+	sb.set_border_width_all(border)
+	sb.border_color = bcol
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	return sb
+
+
+func _btn(text: String, parent: Node, col: Color = Color("c8202f"), size: int = 30) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(220, 64)
-	b.add_theme_font_size_override("font_size", 32)
-	for st in ["normal", "hover", "pressed", "focus"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = col if st != "hover" else col.lightened(0.15)
-		if st == "pressed":
-			sb.bg_color = col.darkened(0.2)
-		sb.set_corner_radius_all(14)
-		sb.set_border_width_all(4)
-		sb.border_color = Color("120d0a")
-		if st == "focus":
-			sb.draw_center = false
-			sb.border_color = Color("ffd23f")
-		b.add_theme_stylebox_override(st, sb)
+	b.custom_minimum_size = Vector2(180, 54)
+	b.add_theme_font_override("font", font_title)
+	b.add_theme_font_size_override("font_size", size)
+	b.add_theme_color_override("font_color", Color.WHITE)
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.add_theme_color_override("font_pressed_color", Color.WHITE)
+	b.add_theme_stylebox_override("normal", _style(col))
+	b.add_theme_stylebox_override("hover", _style(col.lightened(0.15)))
+	b.add_theme_stylebox_override("pressed", _style(col.darkened(0.2)))
+	b.add_theme_stylebox_override("focus", _style(Color(0, 0, 0, 0), 12, 3, Color("ffd23f")))
 	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(func(): play("click"))
 	parent.add_child(b)
 	return b
 
 
+func _section(parent: Node, title: String) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	parent.add_child(v)
+	var l := _lbl(title, 17, Color("c9b79c"), v, font_ui_bold)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	l.label_settings.outline_size = 0
+	return v
+
+
+func _row(parent: Node, sep: int = 8) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", sep)
+	parent.add_child(h)
+	return h
+
+
+func _slider(parent: Node, label: String, value: float, cb: Callable) -> void:
+	var h := _row(parent, 12)
+	var l := _lbl(label, 20, Color.WHITE, h, font_ui_bold)
+	l.custom_minimum_size = Vector2(90, 0)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	l.label_settings.outline_size = 0
+	var sl := HSlider.new()
+	sl.min_value = 0.0
+	sl.max_value = 1.0
+	sl.step = 0.05
+	sl.value = value
+	sl.custom_minimum_size = Vector2(300, 28)
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sl.add_theme_stylebox_override("slider", _style(Color("2b2420"), 6, 1))
+	sl.add_theme_stylebox_override("grabber_area", _style(Color("c8202f"), 6, 1))
+	sl.add_theme_stylebox_override("grabber_area_highlight", _style(Color("e2384a"), 6, 1))
+	sl.value_changed.connect(cb)
+	h.add_child(sl)
+
+
 func _build_ui() -> void:
+	font_title = load("res://fonts/bungee.woff2")
+	font_ui = load("res://fonts/barlow600.woff2")
+	font_ui_bold = load("res://fonts/barlow800.woff2")
 	var ui := CanvasLayer.new()
+	ui_layer = ui
 	add_child(ui)
 	var hud := Control.new()
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(hud)
-	l_score = _lbl("", 46, Color.WHITE, hud)
+	l_score = _lbl("", 40, Color.WHITE, hud, font_title)
 	l_score.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	l_score.offset_left = -300
-	l_score.offset_right = 300
+	l_score.offset_left = -400
+	l_score.offset_right = 400
 	l_score.offset_top = 10
-	l_msg = _lbl("", 96, Color("ffd23f"), hud)
+	l_msg = _lbl("", 96, Color("ffd23f"), hud, font_title)
 	l_msg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	l_msg.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l_msg.offset_bottom = -160
@@ -299,76 +496,160 @@ func _build_ui() -> void:
 	l_sub.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l_sub.offset_top = -20
 	l_sub.offset_bottom = -20
-	l_hint = _lbl("Move to slide your player  •  hold & release to spin and shoot  •  wheel / pinch to zoom", 20, Color(1, 1, 1, 0.8), hud)
+	l_hint = _lbl("", 20, Color(1, 1, 1, 0.85), hud)
 	l_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	l_hint.offset_left = -600
 	l_hint.offset_right = 600
 	l_hint.offset_top = -40
 	l_hint.offset_bottom = -10
 
-	pass_btn = _btn("PASS", hud, Color("2350b8"))
-	pass_btn.custom_minimum_size = Vector2(140, 70)
+	pass_btn = _btn("PASS", hud, Color("2350b8"), 24)
+	pass_btn.custom_minimum_size = Vector2(140, 66)
 	pass_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	pass_btn.offset_left = -320
 	pass_btn.offset_right = -175
 	pass_btn.offset_top = -130
-	pass_btn.offset_bottom = -55
+	pass_btn.offset_bottom = -58
 	pass_btn.pressed.connect(func(): _human_pass())
-	shoot_btn = _btn("SHOOT", hud)
-	shoot_btn.custom_minimum_size = Vector2(140, 70)
+	shoot_btn = _btn("SHOOT", hud, Color("c8202f"), 24)
+	shoot_btn.custom_minimum_size = Vector2(140, 66)
 	shoot_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	shoot_btn.offset_left = -165
 	shoot_btn.offset_right = -20
 	shoot_btn.offset_top = -130
-	shoot_btn.offset_bottom = -55
+	shoot_btn.offset_bottom = -58
 	shoot_btn.pressed.connect(func(): _human_shoot())
 
-	menu = _overlay(ui)
-	var mv := _box(menu)
-	var title := _lbl("TABLE HOCKEY", 110, Color.WHITE, mv)
+	# ---- main menu: a panel on the left, the table turning slowly behind it
+	menu = Control.new()
+	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(menu)
+	var shade := ColorRect.new()
+	shade.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	shade.offset_right = 600
+	shade.color = Color(0.05, 0.035, 0.025, 0.82)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	menu.add_child(shade)
+	var edge := ColorRect.new()
+	edge.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	edge.offset_left = 600
+	edge.offset_right = 606
+	edge.color = Color("c8202f")
+	menu.add_child(edge)
+	var mc := MarginContainer.new()
+	mc.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	mc.offset_right = 600
+	for side in ["left", "right"]:
+		mc.add_theme_constant_override("margin_" + side, 40)
+	mc.add_theme_constant_override("margin_top", 26)
+	mc.add_theme_constant_override("margin_bottom", 20)
+	menu.add_child(mc)
+	var mv := VBoxContainer.new()
+	mv.add_theme_constant_override("separation", 9)
+	mc.add_child(mv)
+	var title := _lbl("TABLE HOCKEY", 50, Color.WHITE, mv, font_title)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	title.label_settings.outline_color = Color("c8202f")
-	title.label_settings.outline_size = 26
-	_lbl("You're red. First to %d wins." % WIN_SCORE, 30, Color("ffd23f"), mv)
-	var mrow := HBoxContainer.new()
-	mrow.alignment = BoxContainer.ALIGNMENT_CENTER
-	mrow.add_theme_constant_override("separation", 12)
-	mv.add_child(mrow)
+	title.label_settings.outline_size = 14
+	var sub := _lbl("First to %d wins" % WIN_SCORE, 22, Color("ffd23f"), mv)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sub.label_settings.outline_size = 0
+
+	var sm := _section(mv, "MODE")
+	var mrow := _row(sm, 10)
 	for i in 2:
-		var b := _btn(["RETRO", "SUPER"][i], mrow, Color("8a5a2b") if i == 0 else Color("2350b8"))
-		b.custom_minimum_size = Vector2(200, 60)
+		var b := _btn(["RETRO", "SUPER"][i], mrow, Color("8a5a2b") if i == 0 else Color("2350b8"), 26)
+		b.custom_minimum_size = Vector2(250, 52)
 		b.pressed.connect(_set_mode.bind(i))
 		mode_btns.append(b)
-	l_mode = _lbl("", 22, Color.WHITE, mv)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 12)
-	mv.add_child(row)
+	l_mode = _lbl("", 17, Color(1, 1, 1, 0.85), sm, font_ui)
+	l_mode.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	l_mode.label_settings.outline_size = 0
+	l_mode.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l_mode.custom_minimum_size = Vector2(510, 48)
+
+	for k in 2:
+		var st := _section(mv, ["YOUR TEAM", "OPPONENT"][k])
+		var tr := _row(st, 7)
+		for i in TEAMS.size():
+			var sw := Button.new()
+			sw.custom_minimum_size = Vector2(36, 36)
+			sw.pivot_offset = Vector2(18, 18)
+			var c := Color(TEAMS[i][1])
+			sw.add_theme_stylebox_override("normal", _style(c, 18, 2))
+			sw.add_theme_stylebox_override("hover", _style(c.lightened(0.2), 18, 2, Color.WHITE))
+			sw.add_theme_stylebox_override("pressed", _style(c, 18, 2))
+			sw.focus_mode = Control.FOCUS_NONE
+			sw.tooltip_text = TEAMS[i][0]
+			sw.pressed.connect(_pick_team.bind(k, i))
+			tr.add_child(sw)
+			swatches[k].append(sw)
+		var nm := _lbl("", 20, Color.WHITE, tr, font_title)
+		nm.custom_minimum_size = Vector2(90, 0)
+		nm.label_settings.outline_size = 0
+		l_team_names.append(nm)
+
+	var sd := _section(mv, "DIFFICULTY")
+	var drow := _row(sd, 10)
 	for i in 3:
-		var b := _btn(["Easy", "Normal", "Hard"][i], row, Color("3a3f4a"))
-		b.custom_minimum_size = Vector2(150, 54)
-		b.add_theme_font_size_override("font_size", 26)
+		var b := _btn(["EASY", "NORMAL", "HARD"][i], drow, Color("3a3f4a"), 20)
+		b.custom_minimum_size = Vector2(164, 44)
 		b.pressed.connect(_set_difficulty.bind(i))
 		diff_btns.append(b)
-	_set_difficulty(1)
-	_set_mode(M.SUPER)
-	var play_b := _btn("PLAY", mv)
-	play_b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+	var ss := _section(mv, "SOUND")
+	_slider(ss, "Music", music_vol, func(v):
+		music_vol = v
+		_apply_volumes()
+		_save_settings())
+	_slider(ss, "Effects", sfx_vol, func(v):
+		sfx_vol = v
+		_apply_volumes()
+		_save_settings())
+
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0, 0)
+	mv.add_child(spacer)
+	var play_b := _btn("PLAY", mv, Color("c8202f"), 34)
+	play_b.custom_minimum_size = Vector2(520, 58)
 	play_b.pressed.connect(_start_game)
 
-	over = _overlay(ui)
+	_set_difficulty(difficulty)
+	_set_mode(mode)
+	_apply_volumes()
+
+	# ---- game over
+	over = ColorRect.new()
+	(over as ColorRect).color = Color(0.05, 0.035, 0.025, 0.78)
+	over.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	over.mouse_filter = Control.MOUSE_FILTER_STOP
 	over.visible = false
-	var ov := _box(over)
-	l_final = _lbl("", 90, Color.WHITE, ov)
-	var again := _btn("PLAY AGAIN", ov)
-	again.custom_minimum_size = Vector2(300, 64)
-	again.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ui.add_child(over)
+	var cc := CenterContainer.new()
+	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	over.add_child(cc)
+	var ov := VBoxContainer.new()
+	ov.add_theme_constant_override("separation", 16)
+	cc.add_child(ov)
+	l_final = _lbl("", 76, Color.WHITE, ov, font_title)
+	var orow := _row(ov, 14)
+	orow.alignment = BoxContainer.ALIGNMENT_CENTER
+	var again := _btn("PLAY AGAIN", orow, Color("c8202f"), 28)
+	again.custom_minimum_size = Vector2(280, 62)
 	again.pressed.connect(_start_game)
-	var to_menu := _btn("MENU", ov, Color("3a3f4a"))
-	to_menu.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	to_menu.pressed.connect(func():
-		over.visible = false
-		menu.visible = true
-		state = S.MENU)
+	var to_menu := _btn("MENU", orow, Color("3a3f4a"), 28)
+	to_menu.custom_minimum_size = Vector2(200, 62)
+	to_menu.pressed.connect(_to_menu)
+
+
+func _to_menu() -> void:
+	over.visible = false
+	menu.visible = true
+	state = S.MENU
+	msg("", "")
+	_crowd(false)
+	_music(true)
 
 
 func _overlay(ui: CanvasLayer) -> Control:
@@ -380,34 +661,25 @@ func _overlay(ui: CanvasLayer) -> Control:
 	return c
 
 
-func _box(parent: Control) -> VBoxContainer:
-	var cc := CenterContainer.new()
-	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	cc.mouse_filter = Control.MOUSE_FILTER_PASS
-	parent.add_child(cc)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 14)
-	cc.add_child(v)
-	return v
-
-
 func _set_difficulty(i: int) -> void:
 	difficulty = i
 	for k in diff_btns.size():
 		var b: Button = diff_btns[k]
-		b.modulate = Color(1, 1, 1, 1) if k == i else Color(1, 1, 1, 0.5)
+		b.modulate = Color(1, 1, 1, 1) if k == i else Color(1, 1, 1, 0.45)
+	_save_settings()
 
 
 func _set_mode(i: int) -> void:
 	mode = i
 	for k in mode_btns.size():
-		(mode_btns[k] as Button).modulate = Color(1, 1, 1, 1) if k == i else Color(1, 1, 1, 0.45)
+		(mode_btns[k] as Button).modulate = Color(1, 1, 1, 1) if k == i else Color(1, 1, 1, 0.4)
 	if l_mode:
-		l_mode.text = ("RETRO: just like the old table. Slide with the mouse or your finger, hold and release to spin.\nWhere the puck goes is all physics, so timing and angles are everything." if i == M.RETRO
-			else "SUPER: W/S or the up/down arrows to move (goalie: A/D or left/right).  Z / J = PASS   X / K = SHOOT.\nTouch the puck and it sticks to your stick until someone poke-checks you. The computer passes too.")
+		l_mode.text = ("Like the old table. Slide with the mouse or your finger, hold and release to spin. Where the puck goes is all physics." if i == M.RETRO
+			else "W/S or the Up/Down arrows to move (goalie: A/D or Left/Right). Z or J to pass, X or K to shoot. Touch the puck and it's yours until someone poke-checks you.")
 	if l_hint:
 		l_hint.text = ("Move to slide  •  hold & release to spin  •  wheel / pinch to zoom" if i == M.RETRO
-			else "W/S or ↑/↓ to move  •  Z / J pass  •  X / K shoot  •  wheel / pinch to zoom")
+			else "W/S or Up/Down to move  •  Z / J pass  •  X / K shoot  •  wheel / pinch to zoom")
+	_save_settings()
 
 
 func msg(text: String, sub: String = "", col: Color = Color("ffd23f")) -> void:
@@ -420,6 +692,9 @@ func msg(text: String, sub: String = "", col: Color = Color("ffd23f")) -> void:
 
 func _start_game() -> void:
 	menu.visible = false
+	_music(false)
+	_crowd(true)
+	_save_settings()
 	over.visible = false
 	score = [0, 0]
 	_faceoff()
@@ -450,6 +725,7 @@ func _drop_puck() -> void:
 	var a := randf() * TAU
 	puck_v = Vector2(cos(a), sin(a)) * randf_range(0.25, 0.45)
 	play("whistle")
+	play("drop", 1.0, -4.0)
 	msg("", "")
 	if OS.has_feature("web") and str(JavaScriptBridge.eval("window.location.search", true)).find("testgoal") >= 0:
 		puck_p = Vector2(0.06, -0.55)
@@ -461,12 +737,11 @@ func _goal(scorer: int) -> void:
 	state_t = 0.0
 	score[0 if scorer == 1 else 1] += 1
 	play("horn")
+	play("cheer", 1.0, -3.0)
 	goal_flash = 1.6
 	lamp_goal.position = Vector3(0, 0.35, Table.GOAL_Z * -scorer)
-	if scorer == 1:
-		msg("GOAL!", "Red scores  %d – %d" % [score[0], score[1]], Color("ffd23f"))
-	else:
-		msg("GOAL", "Blue scores  %d – %d" % [score[0], score[1]], Color("8fb5ff"))
+	var who := _team_name(scorer)
+	msg("GOAL!" if scorer == 1 else "GOAL", "%s scores  %d – %d" % [who, score[0], score[1]], Color("ffd23f") if scorer == 1 else _team_color(-1).lightened(0.35))
 
 
 # ------------------------------------------------------------------ input ----
@@ -1146,7 +1421,9 @@ func _reachable(p: Vector2) -> bool:
 func _game_over() -> void:
 	state = S.OVER
 	var won: bool = score[0] > score[1]
-	l_final.text = ("YOU WIN!" if won else "BLUE WINS") + "\n%d – %d" % [score[0], score[1]]
+	l_final.text = ("YOU WIN!" if won else "%s WINS" % _team_name(-1)) + "\n%d – %d" % [score[0], score[1]]
+	play("buzzer")
+	_crowd(false)
 	over.visible = true
 	msg("", "")
 
@@ -1167,8 +1444,20 @@ func _process(delta: float) -> void:
 	var far_look := Vector3(0, 0, -0.08)
 	var near_pos := Vector3(cam_focus.x * 0.8, 0.42, cam_focus.z + 0.62)
 	var near_look := cam_focus + Vector3(0, 0.02, -0.08)
-	cam.position = far_pos.lerp(near_pos, zoom)
-	cam.look_at(far_look.lerp(near_look, zoom))
+	if beauty:
+		ui_layer.visible = false
+		cam.h_offset = 0.0
+		cam.position = Vector3(0.75, 0.42, 1.25)
+		cam.look_at(Vector3(0.05, 0.02, 0.35))
+	elif state == S.MENU and view < 0:
+		var a := Time.get_ticks_msec() / 1000.0 * 0.08
+		cam.position = Vector3(sin(a) * 1.7, 0.85, cos(a) * 1.7)
+		cam.look_at(Vector3(0, 0.0, 0))
+		cam.h_offset = -0.42
+	else:
+		cam.h_offset = 0.0
+		cam.position = far_pos.lerp(near_pos, zoom)
+		cam.look_at(far_look.lerp(near_look, zoom))
 	if view >= 0:
 		_debug_view()
 	# goal light
@@ -1177,7 +1466,7 @@ func _process(delta: float) -> void:
 		lamp_goal.light_energy = 3.0 if fmod(goal_flash, 0.3) > 0.15 else 0.6
 	else:
 		lamp_goal.light_energy = 0.0
-	l_score.text = "RED  %d   –   %d  BLUE" % [score[0], score[1]] if state != S.MENU else ""
+	l_score.text = "%s  %d  –  %d  %s" % [_team_name(1), score[0], score[1], _team_name(-1)] if state != S.MENU else ""
 	l_hint.visible = state == S.PLAY or state == S.FACEOFF
 	pass_btn.visible = mode == M.SUPER and (state == S.PLAY or state == S.FACEOFF)
 	shoot_btn.visible = pass_btn.visible

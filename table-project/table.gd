@@ -47,9 +47,10 @@ static func build(parent: Node3D) -> Dictionary:
 	var surf_mat := StandardMaterial3D.new()
 	surf_mat.albedo_texture = load("res://art/rink.png")
 	surf_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	surf_mat.roughness = 0.18
+	surf_mat.albedo_color = Color(0.8, 0.79, 0.76)   # tone the print down so the wear shows
+	surf_mat.roughness = 0.42
 	surf_mat.metallic = 0.0
-	surf_mat.specular = 0.6
+	surf_mat.metallic_specular = 0.35
 	var outline := rink_outline()
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)

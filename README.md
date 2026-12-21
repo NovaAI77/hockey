@@ -27,6 +27,11 @@ Without the puck, Shoot spins your player to poke-check.
 
 Zoom in either mode: mouse wheel, + / −, or pinch.
 
+## Sounds
+Drop your own files into `table-project/audio/` (any of `.ogg`, `.mp3`, `.wav`), named:
+`horn`, `cheer`, `crowd_loop`, `menu_music`, `hit`, `board`, `ping`, `whistle`, `buzzer`, `spin`, `drop`, `click`.
+Anything missing falls back to the placeholder sounds that ship with the game. Re-export the project after adding them.
+
 ## What's in here
 - **Repo root**: the web build of Table Hockey (served by GitHub Pages).
 - **`table-project/`**: the Godot 4.5 project. Figures are the Meshy models in `table-project/models/`.
