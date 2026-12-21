@@ -17,6 +17,7 @@ const SUBSTEPS := 6
 const FRICTION := 0.55      # per second, exponential
 const MAX_SPEED := 3.6
 const BOARD_E := 0.72
+const GOALIE_SPEED := 0.75   # your goalie, steered by hand (his slot is short)
 const SLIDE_SPEED := 2.8    # how fast you can move a figure along its slot
 const WIND_MAX := 0.32      # seconds of hold for a full-power shot
 const SKATER_H := 0.16
@@ -129,6 +130,8 @@ func _ready() -> void:
 		_draw_debug_shapes()
 	if demo or view >= 0:
 		_start_game()
+	elif not OS.has_feature("web") and sim_time <= 0.0 and qs.find("nointro") < 0 and ResourceLoader.exists("res://intro/intro.ogv"):
+		_play_intro()
 	else:
 		_music(true)
 	_place_figures()
@@ -1220,12 +1223,16 @@ func _goalie_human_move(f: Dictionary, dt: float) -> void:
 		dir = stick
 	dir = clampf(dir, -1.0, 1.0)
 	if dir == 0.0:
+		f["g_hold"] = 0.0
 		return
+	# precise: a tap nudges him a little, holding builds up to full speed
+	f["g_hold"] = minf(float(f.get("g_hold", 0.0)) + dt, 1.0)
+	var ramp := lerpf(0.35, 1.0, smoothstep(0.0, 0.35, float(f["g_hold"])))
 	var a: Vector2 = f["a"]
 	var b: Vector2 = f["b"]
 	# screen right is +x for the near goalie
 	dir *= signf(b.x - a.x)
-	f["t"] = clampf(float(f["t"]) + dir * SLIDE_SPEED * dt / maxf(a.distance_to(b), 0.01), 0.0, 1.0)
+	f["t"] = clampf(float(f["t"]) + dir * GOALIE_SPEED * ramp * dt / maxf(a.distance_to(b), 0.01), 0.0, 1.0)
 
 
 # -1..1 for the player's up/down: W/S, arrow keys, d-pad, right stick
@@ -1237,6 +1244,59 @@ func _player_input() -> float:
 	if stick != 0.0:
 		dir = stick
 	return clampf(dir, -1.0, 1.0)
+
+
+# ---------------------------------------------------- desktop intro video ----
+
+var intro_layer: CanvasLayer
+var intro_player: VideoStreamPlayer
+
+
+func _play_intro() -> void:
+	intro_layer = CanvasLayer.new()
+	intro_layer.layer = 100
+	add_child(intro_layer)
+	var bg := ColorRect.new()
+	bg.color = Color("04060d")
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_STOP
+	intro_layer.add_child(bg)
+	intro_player = VideoStreamPlayer.new()
+	intro_player.stream = load("res://intro/intro.ogv")
+	intro_player.expand = true
+	intro_player.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	intro_player.volume_db = linear_to_db(maxf(music_vol, 0.0001))
+	intro_player.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.add_child(intro_player)
+	var hint := _lbl("Press any key to skip", 18, Color(1, 1, 1, 0.7), bg)
+	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	hint.offset_left = -300
+	hint.offset_top = -44
+	hint.offset_right = -24
+	hint.offset_bottom = -16
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hint.label_settings.outline_size = 4
+	intro_player.finished.connect(_end_intro)
+	intro_player.play()
+
+
+func _end_intro() -> void:
+	if intro_layer == null:
+		return
+	var l := intro_layer
+	intro_layer = null
+	if intro_player:
+		intro_player.stop()
+	l.queue_free()
+	intro_player = null
+	_music(true)
+
+
+func _input(event: InputEvent) -> void:
+	# any key, click or controller button skips the intro
+	if intro_layer != null and event.is_pressed() and not event.is_echo() and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton or event is InputEventScreenTouch):
+		get_viewport().set_input_as_handled()
+		_end_intro()
 
 
 func _toggle_fullscreen() -> void:
