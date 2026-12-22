@@ -114,6 +114,9 @@ var start_btn: Button
 
 func _ready() -> void:
 	randomize()
+	var qs0 := " ".join(OS.get_cmdline_user_args())
+	if qs0.find("seed=") >= 0:   # repeatable games, for recording clips
+		seed(int(qs0.get_slice("seed=", 1).get_slice(" ", 0)))
 	_build_world()
 	var t := Table.build(self)
 	for ln in t["lanes"]:
@@ -133,6 +136,9 @@ func _ready() -> void:
 	beauty = qs.find("beauty") >= 0
 	spin_test = qs.find("spintest") >= 0
 	qs_streak = qs.find("streaktest") >= 0
+	qs_clip = qs.find("clip") >= 0
+	if qs_clip:
+		l_hint.visible = false
 	if qs.find("retro") >= 0:
 		_set_mode(M.RETRO)
 	elif qs.find("super") >= 0:
@@ -286,6 +292,7 @@ func _add_figure(ln: Dictionary) -> void:
 
 var spin_test := false
 var qs_streak := false
+var qs_clip := false   # recording: hide the controls hint
 const SWISH_SWEEP := 2.8   # radians of arc the trail can cover
 
 # A flat fan of colour that trails the stick blade while a figure spins.
@@ -1301,6 +1308,8 @@ func _drop_puck() -> void:
 
 
 func _goal(scorer: int) -> void:
+	if sim_time > 0.0 or qs_clip:
+		print("GOAL frame=%d team=%d" % [Engine.get_physics_frames(), scorer])
 	state = S.GOAL
 	state_t = 0.0
 	score[0 if scorer == 1 else 1] += 1
@@ -2373,7 +2382,7 @@ func _process(delta: float) -> void:
 	else:
 		lamp_goal.light_energy = 0.0
 	_update_scoreboard()
-	l_hint.visible = state == S.PLAY or state == S.FACEOFF
+	l_hint.visible = (state == S.PLAY or state == S.FACEOFF) and not qs_clip
 	pass_btn.visible = mode == M.SUPER and (state == S.PLAY or state == S.FACEOFF) and DisplayServer.is_touchscreen_available()
 	shoot_btn.visible = pass_btn.visible
 	if demo and OS.has_feature("web"):
