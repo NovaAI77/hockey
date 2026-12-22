@@ -14,8 +14,8 @@ const PUCK_R := 0.016
 const PUCK_H := 0.009
 const WIN_SCORE := 5
 const SUBSTEPS := 6
-const FRICTION := 0.55      # per second, exponential
-const MAX_SPEED := 3.6
+const FRICTION := 0.4       # per second, exponential
+const MAX_SPEED := 5.2
 const BOARD_E := 0.72
 const GOALIE_SPEED := 0.75   # your goalie, steered by hand (his slot is short)
 const SLIDE_SPEED := 2.8    # how fast you can move a figure along its slot
@@ -42,6 +42,12 @@ var puck_node: Node3D
 var puck_p := Vector2.ZERO
 var puck_v := Vector2.ZERO
 var puck_spin := 0.0
+var trail_mesh: ImmediateMesh
+var trail_mats: Array = []
+var trail_pts: Array = []      # [position, time] along the puck's recent path
+var trail_k := 0.0             # streak strength, eases in and out
+var trail_clock := 0.0
+const TRAIL_T := 0.13         # seconds of path the streak covers
 var still_t := 0.0
 var last_touch := 0
 var score := [0, 0]   # [red, blue]
@@ -126,15 +132,21 @@ func _ready() -> void:
 	debug_shapes = qs.find("debug") >= 0
 	beauty = qs.find("beauty") >= 0
 	spin_test = qs.find("spintest") >= 0
+	qs_streak = qs.find("streaktest") >= 0
 	if qs.find("retro") >= 0:
 		_set_mode(M.RETRO)
+	elif qs.find("super") >= 0:
+		_set_mode(M.SUPER)
 	if qs.find("zoom=") >= 0:
 		zoom_target = float(qs.get_slice("zoom=", 1).get_slice("&", 0))
 	if qs.find("view=") >= 0:
 		view = int(qs.get_slice("view=", 1).get_slice("&", 0))
 	if debug_shapes:
 		_draw_debug_shapes()
-	if qs.find("showover") >= 0:   # test hook: open straight onto the after-game bar
+	if qs.find("showcontrols") >= 0:   # test hook: open on the controls page
+		_show_controls()
+		_music(true)
+	elif qs.find("showover") >= 0:   # test hook: open straight onto the after-game bar
 		_start_game()
 		score = [3, 5]
 		game_time = 251.0
@@ -273,6 +285,7 @@ func _add_figure(ln: Dictionary) -> void:
 
 
 var spin_test := false
+var qs_streak := false
 const SWISH_SWEEP := 2.8   # radians of arc the trail can cover
 
 # A flat fan of colour that trails the stick blade while a figure spins.
@@ -345,6 +358,7 @@ func _update_swish(f: Dictionary, dt: float) -> void:
 func _build_puck() -> void:
 	puck_node = Node3D.new()
 	add_child(puck_node)
+	_build_trail()
 	var pm := StandardMaterial3D.new()
 	pm.albedo_color = Color("111114")
 	pm.roughness = 0.35
@@ -1643,7 +1657,7 @@ func _start_spin(f: Dictionary, power: float) -> void:
 	var wound := -float(f["rot"])
 	f["spin_left"] = TAU + maxf(wound, 0.0)
 	f["spin_total"] = f["spin_left"]
-	f["omega"] = 26.0 + power * 12.0
+	f["omega"] = 32.0 + power * 16.0
 	f["cool"] = 0.45
 	f["fired"] = false
 	n_spins += 1
@@ -1737,7 +1751,7 @@ func _do_pass(f: Dictionary) -> bool:
 	var cut = pk["blocker"] if randf() < chance else null
 	_release(f)
 	var target := _blade_world(to)
-	puck_v = (target - puck_p).normalized() * 2.4
+	puck_v = (target - puck_p).normalized() * 3.2
 	pass_info = {"to": to, "cut": cut, "team": f["team"], "t": 0.0}
 	n_passes += 1
 	if cut != null:
@@ -1759,7 +1773,7 @@ func _do_shot(f: Dictionary) -> void:
 	var miss: float = [0.05, 0.035, 0.02][difficulty] if team == -1 else 0.025
 	var target := _attack_goal(team) + Vector2(side * (Table.NET_W / 2 - 0.035) + randf_range(-miss, miss), 0)
 	_release(f)
-	puck_v = (target - puck_p).normalized() * randf_range(2.9, 3.4)
+	puck_v = (target - puck_p).normalized() * randf_range(4.0, 4.7)
 	_start_spin(f, 0.9)
 	f["fired"] = true
 	play("shot", 1.2)
@@ -1868,11 +1882,11 @@ func _ai(f: Dictionary, dt: float, human_side: bool) -> void:
 		var gspeed: float = [0.7, 0.95, 1.25][lvl]
 		var gz := (f["pos"] as Vector2).y
 		# a shot coming in: read where it crosses the crease and slide across
-		if shot_clock > [0.16, 0.11, 0.07][lvl] and shot_clock < 0.7 and last_touch != int(f["team"]) and absf(puck_v.y) > 0.5 and signf(puck_v.y) == signf(gz):
+		if shot_clock > [0.11, 0.075, 0.05][lvl] and shot_clock < 0.7 and last_touch != int(f["team"]) and absf(puck_v.y) > 0.5 and signf(puck_v.y) == signf(gz):
 			var tt := (gz - puck_p.y) / puck_v.y
 			if tt > 0.0:
 				f["track"] = puck_p.x + puck_v.x * tt
-				gspeed = [1.1, 1.4, 1.7][lvl]
+				gspeed = [1.9, 2.4, 2.9][lvl]
 		want = _lane_t(f, Vector2(f["track"], 0))
 		_move_toward_t(f, want, gspeed, dt)
 	else:
@@ -2155,7 +2169,7 @@ func _collide_figure(f: Dictionary) -> void:
 		var vrel := puck_v - vf
 		var vn := vrel.dot(n)
 		if vn < 0:
-			var e := 0.5 if b["blade"] else 0.3
+			var e := 0.62 if b["blade"] else 0.3
 			puck_v = vf + vrel - (1.0 + e) * vn * n
 			last_touch = f["team"]
 			n_touch += 1
@@ -2175,6 +2189,10 @@ func _collide_figure(f: Dictionary) -> void:
 func _physics_process(delta: float) -> void:
 	if state == S.PLAY:
 		game_time += delta
+	if qs_streak and state == S.PLAY and Engine.get_physics_frames() % 90 == 0:
+		puck_p = Vector2(-0.25, 0.55)
+		puck_v = Vector2(0.9, -4.6)   # a hard shot up the ice
+		last_touch = 1
 	if spin_test and Engine.get_physics_frames() % 50 == 0:
 		for f in figs:
 			_start_spin(f, 0.6)
@@ -2252,10 +2270,73 @@ func _game_over() -> void:
 		again_btn.call_deferred("grab_focus")
 
 
+# ------------------------------------------------------ puck speed streak ----
+
+func _build_trail() -> void:
+	trail_mesh = ImmediateMesh.new()
+	var mi := MeshInstance3D.new()
+	mi.mesh = trail_mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = 16.0
+	add_child(mi)
+	for k in 2:   # 0: coloured glow, 1: dark motion-blur core
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.vertex_color_use_as_albedo = true
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.no_depth_test = false
+		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		m.render_priority = k
+		trail_mats.append(m)
+
+
+func _update_trail(dt: float) -> void:
+	trail_clock += dt   # game time, so the streak is the same length at any frame rate
+	var now := trail_clock
+	var free := carrier == null and state != S.MENU
+	if not free or (trail_pts.size() > 0 and (trail_pts[-1][0] as Vector2).distance_to(puck_p) > 0.3):
+		trail_pts.clear()   # on a stick, or the puck was just placed somewhere new
+	if free:
+		trail_pts.append([puck_p, now])
+	while trail_pts.size() > 0 and now - float(trail_pts[0][1]) > TRAIL_T:
+		trail_pts.pop_front()
+	var spd := puck_v.length() if free else 0.0
+	trail_k = move_toward(trail_k, smoothstep(1.2, 3.4, spd), dt * 20.0)
+	trail_mesh.clear_surfaces()
+	var n := trail_pts.size()
+	if trail_k < 0.02 or n < 3:
+		return
+	var tint := Color("2ee6ff").lerp(_team_color(last_touch) if last_touch != 0 else Color("2ee6ff"), 0.5)
+	for layer in 2:
+		var w := PUCK_R * (2.6 if layer == 0 else 1.0)
+		var col := tint if layer == 0 else Color(0.02, 0.03, 0.06)
+		var amax := (0.8 if layer == 0 else 0.8) * trail_k
+		var y := PUCK_H * (0.35 if layer == 0 else 0.6)
+		trail_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, trail_mats[layer])
+		for i in n:
+			var p: Vector2 = trail_pts[i][0]
+			if i == n - 1:
+				p = puck_p
+			var d: Vector2 = (trail_pts[mini(i + 1, n - 1)][0] as Vector2) - (trail_pts[maxi(i - 1, 0)][0] as Vector2)
+			if d.length() < 1e-5:
+				d = puck_v
+			var perp := Vector2(-d.y, d.x).normalized()
+			var t := float(i) / float(n - 1)
+			var ww := w * lerpf(0.12, 1.0, t)
+			var c := Color(col.r, col.g, col.b, amax * pow(t, 1.4))
+			trail_mesh.surface_set_color(c)
+			trail_mesh.surface_add_vertex(Vector3(p.x - perp.x * ww, y, p.y - perp.y * ww))
+			trail_mesh.surface_set_color(c)
+			trail_mesh.surface_add_vertex(Vector3(p.x + perp.x * ww, y, p.y + perp.y * ww))
+		trail_mesh.surface_end()
+
+
 func _process(delta: float) -> void:
 	_voices(delta)
 	puck_node.position = Vector3(puck_p.x, 0, puck_p.y)
 	puck_node.rotation.y = puck_spin
+	_update_trail(delta)
 	# active-player ring
 	ring.visible = active != null and state == S.PLAY and not demo
 	if ring.visible:

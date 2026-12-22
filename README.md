@@ -1,64 +1,113 @@
 # Table Hockey
 
-Play in the browser: https://novaai77.github.io/hockey/
+A 3D take on classic rod hockey: glossy tin figures on sliding rods, a neon arena, and a puck that flies.
+Play it in your browser or download it for Windows or Linux.
 
-**Desktop version** (better graphics: ice and tin reflections, soft shadows, glow):
+**▶ Play now:** https://novaai77.github.io/hockey/
 
-- Windows: https://novaai77.github.io/hockey/download/TinTableHockey-Windows.zip
-- Linux: https://novaai77.github.io/hockey/download/TinTableHockey-Linux.tar.gz
+![Main menu](docs/screenshots/menu.jpg)
 
+| | |
+|---|---|
+| ![Gameplay](docs/screenshots/gameplay.jpg) | ![After a game](docs/screenshots/over.jpg) |
+| In play: the scoreboard and clock sit in the corner, and hard shots leave a streak. | After a game: change teams and go again. |
 
-- **Windows**: unzip `TinTableHockey-Windows.zip` and run `TinTableHockey.exe`. The first time, Windows may say
-  "Windows protected your PC" because the game isn't signed: click **More info → Run anyway**.
-- **Linux**: `tar xzf TinTableHockey-Linux.tar.gz && ./TinTableHockey.x86_64`
+![Controls page](docs/screenshots/controls.jpg)
 
-Desktop extras: F11 or Alt+Enter toggles fullscreen, Esc goes back to the menu (Esc on the menu quits).
+---
 
-Classic rod hockey on a 3D table. You're red, defending the net nearest the camera. First to 5 wins.
+## Download
 
-Two modes, picked on the menu:
+The desktop version has the best graphics: reflections on the ice and figures, soft shadows and glow.
 
-**Retro**: plays like the real toy. Pure physics, no aim help.
+| System | Download | Size | SHA-256 |
+|---|---|---|---|
+| Windows (64-bit) | [TinTableHockey-Windows.zip](https://novaai77.github.io/hockey/download/TinTableHockey-Windows.zip) | 59 MB | `d0a5c6a1602f5637c3a5cbbc4bfccd94580866ae168b1a345e308b8c1a57b6bb` |
+| Linux (x86-64) | [TinTableHockey-Linux.tar.gz](https://novaai77.github.io/hockey/download/TinTableHockey-Linux.tar.gz) | 52 MB | `5e43e164b875318d9016d6ab67a1589f8054b5cf78a7e156b3d169cf602a4547` |
 
-| Action | Mouse | Touch |
-|---|---|---|
-| Slide the player nearest the puck along his slot | move the mouse | drag |
-| Spin him (longer hold = harder) | hold & release | hold & release |
+- **Windows:** unzip the file and run `TinTableHockey.exe`. No installer.
+- **Linux:** `tar xzf TinTableHockey-Linux.tar.gz && ./TinTableHockey.x86_64`
 
-**Super**: arcade passing and shooting.
+F11 or Alt+Enter toggles fullscreen. Esc goes back to the menu, and Esc on the menu quits.
+
+---
+
+## How to play
+
+You defend the net nearest the camera. First to 5 goals wins. Pick your team and the opponent on the menu,
+then choose a mode:
+
+- **Retro** plays like the real toy: pure physics, no aim help. Spin a figure to hit the puck.
+- **Super** is arcade hockey: pass, shoot and poke-check. Touch the puck and it sticks to your stick
+  until an opponent pokes it loose.
 
 | Action | Keyboard & mouse | Controller | Touch |
 |---|---|---|---|
-| Move your player up/down his slot | W/S or up/down arrows | right stick (or d-pad up/down) | drag |
-| Move your goalie left/right | A/D or left/right arrows | left stick (or d-pad left/right) | — |
+| Move your player up/down his slot | W/S or ↑/↓ | right stick or d-pad ↑/↓ | drag |
+| Move your goalie left/right | A/D or ←/→ | left stick or d-pad ←/→ | auto goalie |
 | Shoot, or poke-check without the puck | right click, X or K | A or RT | SHOOT button |
 | Pass, or poke-check without the puck | left click, Z or J | X or RB | PASS button |
+| Spin (Retro) | hold and release left click | hold and release A | hold and release |
+| Zoom | mouse wheel, + / − | — | pinch |
 | Menu | Esc | Start | — |
 
-Menus work with a controller too: d-pad or left stick to move, A to press, B to go back, Start to play.
-On the web loading screen, A skips the intro and starts the game, and Y turns the intro sound on.
+- **Auto goalie:** tick it on the controls page (G on the keyboard, Y on a controller) and the computer
+  plays your goalie.
+- **Menus** work with a controller: d-pad or left stick to move, A to press, B to go back.
 
-Retro works with the same sticks and keys too: hold and release A (or the left mouse button) to spin.
+---
 
-Pressing PLAY opens a controls page first. It shows the layout for whatever you're using and has an
-**Auto goalie** checkbox (G on the keyboard, Y on a controller): tick it and the computer plays your goalie.
-Without the puck, your shot button spins whichever of your player and goalie is nearer the puck.
+## Security and privacy
 
-Touch the puck and it sticks to your stick until an opponent poke-checks you (his spinning stick hits the puck or your stick).
-Passes are usually clean but can be picked off now and then; the computer passes too.
-Without the puck, Shoot spins your player to poke-check.
+- **The downloads aren't code-signed.** Signing certificates cost money, so Windows will show
+  "Windows protected your PC" the first time you run the game. Click **More info → Run anyway** only if you
+  downloaded the file from the links above. Some antivirus programs flag unsigned games by mistake.
+- **Check the file before you run it.** Compare its SHA-256 checksum with the table above:
+  - Windows (PowerShell): `Get-FileHash .\TinTableHockey-Windows.zip`
+  - Linux: `sha256sum TinTableHockey-Linux.tar.gz`
 
-Zoom in either mode: mouse wheel, + / −, or pinch.
+  If the numbers don't match, delete the file and don't run it.
+- **Only download from this repository** or https://novaai77.github.io/hockey/. Copies hosted anywhere else
+  aren't from this project.
+- **No admin rights, no installer, no network.** The desktop game doesn't need administrator access,
+  doesn't install anything, and doesn't connect to the internet.
+- **No accounts, tracking or data collection.** The only thing the game saves is your settings
+  (teams, mode, difficulty, volume), on your own device: in your user folder on desktop, or in your browser's
+  storage on the web.
+- **The web version runs in your browser's sandbox** and is hosted on GitHub Pages, which has its own
+  [privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+- **Found a security problem?** Please open an issue on this repository.
 
-## Sounds
-Drop your own files into `table-project/audio/` (any of `.ogg`, `.mp3`, `.wav`), named:
-`horn`, `cheer`, `crowd_loop`, `menu_music`, `hit`, `board`, `ping`, `whistle`, `buzzer`, `spin`, `drop`, `click`.
-Anything missing falls back to the placeholder sounds that ship with the game. Re-export the project after adding them.
+This game is provided as is, without warranty of any kind. You play and run it at your own risk.
 
-## What's in here
-- **Repo root**: the web build of Table Hockey (served by GitHub Pages).
-- **`table-project/`**: the Godot 4.5 project. Figures are the Meshy models in `table-project/models/`.
-  `table.gd` builds the table, `figure.gd` sets up the figures (paint finish, team colours, collision footprint),
-  `main.gd` is the game (controls, puck physics, AI, scoring, zoom).
-- **`shootout/`** and **`shootout-project/`**: the earlier goalie shootout (https://novaai77.github.io/hockey/shootout/).
-- **`runner/`**: the first side-scroller (https://novaai77.github.io/hockey/runner/).
+## Disclaimer
+
+Table Hockey is an independent fan project. It isn't affiliated with, endorsed by or connected to the NHL or
+any hockey team. The three-letter city codes and colours are used only to tell teams apart; the game uses no
+team names, logos or other trademarks.
+
+## Credits
+
+- Built with the [Godot Engine](https://godotengine.org) (MIT licence).
+- Fonts: [Bungee](https://fonts.google.com/specimen/Bungee) and
+  [Barlow Condensed](https://fonts.google.com/specimen/Barlow+Condensed) (SIL Open Font License).
+- 3D figures made with [Meshy](https://www.meshy.ai). Intro video made with
+  [ElevenLabs](https://elevenlabs.io).
+
+---
+
+## What's in this repository
+
+- **Repo root:** the web build, served by GitHub Pages.
+- **`download/`:** the Windows and Linux builds.
+- **`table-project/`:** the Godot 4.5 project. `main.gd` is the game (controls, puck physics, AI, menus),
+  `table.gd` builds the table, `arena.gd` the arena, `figure.gd` the figures.
+- **`shootout/`, `shootout-project/`, `runner/`:** earlier prototypes
+  ([shootout](https://novaai77.github.io/hockey/shootout/), [runner](https://novaai77.github.io/hockey/runner/)).
+
+### Custom sounds
+
+Drop your own files into `table-project/audio/` (`.ogg`, `.mp3` or `.wav`) and re-export the project.
+Names: `ambiance` (background loop), `voice_*` (random call-outs during play), `horn`, `cheer`, `crowd_loop`,
+`menu_music`, `hit`, `board`, `ping`, `whistle`, `buzzer`, `spin`, `drop`, `click`.
+Missing files fall back to the built-in placeholder sounds.
